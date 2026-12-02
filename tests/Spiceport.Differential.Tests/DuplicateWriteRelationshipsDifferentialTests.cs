@@ -91,12 +91,12 @@ public sealed class DuplicateWriteRelationshipsDifferentialTests
         ];
     }
 
-    [SkippableTheory]
+    [Theory]
     [MemberData(nameof(DuplicateCases))]
     public async Task WriteRelationships_duplicate_update_rejected_by_both_systems(
         string caseName, Func<V1::WriteRelationshipsRequest> buildRequest)
     {
-        Skip.IfNot(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
+        Assert.SkipUnless(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
         _ = caseName;
 
         using var spiceDbClient = new SpiceDbGrpcClient(_spiceDb.Address, _spiceDb.PreSharedKey);

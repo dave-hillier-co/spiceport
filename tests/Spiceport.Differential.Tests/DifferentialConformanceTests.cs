@@ -70,11 +70,11 @@ public sealed class DifferentialConformanceTests
 
     public DifferentialConformanceTests(SpiceDbContainerFixture spiceDb) => _spiceDb = spiceDb;
 
-    [SkippableTheory]
+    [Theory]
     [MemberData(nameof(Seeds))]
     public async Task Check_LookupResources_LookupSubjects_agree_with_real_SpiceDB(int seed)
     {
-        Skip.IfNot(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
+        Assert.SkipUnless(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
 
         var world = RandomAuthzWorlds.Build(seed);
 

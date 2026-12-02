@@ -25,6 +25,12 @@ dotnet test tests/Spiceport.Conformance.Tests  # the SpiceDB conformance corpus 
 ```
 
 - Target framework is `net10.0`; nullable + implicit usings are ON (see `Directory.Build.props`).
+- NuGet versions are managed centrally in root `Directory.Packages.props` (CPM); keep project
+  `PackageReference` items versionless and update shared versions in the central file.
+- Keep .NET platform packages and Npgsql on stable 10.x versions and Orleans on 10.4.2;
+  do not introduce 11.x packages. `global.json` keeps SDK selection on stable .NET 10.
+- Tests use `xunit.v3.mtp-off` with VSTest. Use `ValueTask` for `IAsyncLifetime` methods and
+  built-in `Assert.SkipWhen` / `Assert.SkipUnless` for dynamic skips (no `Xunit.SkippableFact`).
 - **Use the dotnet CLI for package/reference/project changes** (`dotnet add package`,
   `dotnet add reference`, `dotnet sln add`). Do not hand-edit `<PackageReference>`/
   `<ProjectReference>` items. Editing build items like `<Protobuf>` is fine.

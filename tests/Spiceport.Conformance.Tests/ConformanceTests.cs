@@ -36,11 +36,11 @@ public class ConformanceTests
         }
     }
 
-    [SkippableTheory]
+    [Theory]
     [MemberData(nameof(AllYamlFiles))]
     public async Task Conformance(string fileName)
     {
-        Skip.If(
+        Assert.SkipWhen(
             SkipReasons.TryGetValue(fileName, out var reason),
             $"{fileName}: {reason}");
 

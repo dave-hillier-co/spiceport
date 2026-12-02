@@ -171,10 +171,10 @@ public sealed class DatastoreGrainDurabilityTests
 
     private static readonly DateTimeOffset Expiry = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    [SkippableFact]
+    [Fact]
     public async Task GrainState_Survives_TrueReactivation_FromPostgres()
     {
-        Skip.IfNot(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
+        Assert.SkipUnless(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
 
         long writtenHead;
 
@@ -309,10 +309,10 @@ public sealed class DatastoreGrainDurabilityTests
     /// of a non-empty state (incl. boxed-JsonElement caveat context written BEFORE the snapshot boundary, so
     /// it can only survive through the snapshot), the compaction loop, and replay-from-compacted-snapshot.
     /// </summary>
-    [SkippableFact]
+    [Fact]
     public async Task GrainState_Survives_Reactivation_AcrossSnapshotCompaction()
     {
-        Skip.IfNot(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
+        Assert.SkipUnless(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
 
         const int commits = 70; // > SnapshotInterval (64): forces at least one snapshot + compaction.
         long writtenHead;
@@ -395,10 +395,10 @@ public sealed class DatastoreGrainDurabilityTests
     /// zero relationships — so the head-equality, GcFloor-equality, and live-row assertions below are
     /// exactly what makes this test FAIL LOUDLY on real data loss rather than silently pass.
     /// </remarks>
-    [SkippableFact]
+    [Fact]
     public async Task GcFloor_And_CollectedState_Survive_TrueReactivation_FromPostgres()
     {
-        Skip.IfNot(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
+        Assert.SkipUnless(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
 
         long writtenHead;
         long writtenFloor;

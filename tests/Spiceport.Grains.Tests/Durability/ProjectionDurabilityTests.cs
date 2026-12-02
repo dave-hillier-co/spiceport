@@ -119,10 +119,10 @@ public sealed class ProjectionRestartDurabilityTests
         return rows;
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Projection_FullFidelity_Survives_TrueReactivation_PastAFlushBoundary()
     {
-        Skip.IfNot(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
+        Assert.SkipUnless(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
 
         long writtenHead;
         long writtenFloor;

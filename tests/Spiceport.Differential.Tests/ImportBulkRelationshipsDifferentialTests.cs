@@ -46,10 +46,10 @@ public sealed class ImportBulkRelationshipsDifferentialTests
 
     public ImportBulkRelationshipsDifferentialTests(SpiceDbContainerFixture spiceDb) => _spiceDb = spiceDb;
 
-    [SkippableFact]
+    [Fact]
     public async Task Duplicate_across_stream_batches_fails_already_exists_and_applies_nothing_on_both_systems()
     {
-        Skip.IfNot(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
+        Assert.SkipUnless(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
 
         using var spiceDbClient = new SpiceDbGrpcClient(_spiceDb.Address, _spiceDb.PreSharedKey);
         await SpiceDbReset.ResetAsync(spiceDbClient);
@@ -98,10 +98,10 @@ public sealed class ImportBulkRelationshipsDifferentialTests
         Assert.Equal(V1::CheckPermissionResponse.Types.Permissionship.NoPermission, check.Permissionship);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Duplicate_within_single_batch_fails_already_exists_on_both_systems()
     {
-        Skip.IfNot(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
+        Assert.SkipUnless(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
 
         using var spiceDbClient = new SpiceDbGrpcClient(_spiceDb.Address, _spiceDb.PreSharedKey);
         await SpiceDbReset.ResetAsync(spiceDbClient);
@@ -128,10 +128,10 @@ public sealed class ImportBulkRelationshipsDifferentialTests
         Assert.Contains("could not CREATE relationship", spiceportEx.Status.Detail);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Clean_import_succeeds_with_matching_loaded_count_on_both_systems()
     {
-        Skip.IfNot(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
+        Assert.SkipUnless(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
 
         using var spiceDbClient = new SpiceDbGrpcClient(_spiceDb.Address, _spiceDb.PreSharedKey);
         await SpiceDbReset.ResetAsync(spiceDbClient);

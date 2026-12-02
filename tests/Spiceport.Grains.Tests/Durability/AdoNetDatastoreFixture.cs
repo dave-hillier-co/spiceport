@@ -25,7 +25,7 @@ public sealed class AdoNetDatastoreFixture : IAsyncLifetime
     /// <summary>The connection string to the single Postgres database with the Orleans schema applied.</summary>
     public string ConnectionString { get; private set; } = string.Empty;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         try
         {
@@ -60,7 +60,7 @@ public sealed class AdoNetDatastoreFixture : IAsyncLifetime
         Available = true;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_container is not null)
             await _container.DisposeAsync();

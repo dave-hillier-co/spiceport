@@ -8,7 +8,6 @@ using Spiceport.Core;
 using Spiceport.Engine;
 using Spiceport.Grains;
 using Spiceport.Grains.Tests;
-using Xunit.Abstractions;
 using V1 = Authzed.Api.V1;
 using CoreRelationship = Spiceport.Core.Relationship;
 using CoreRelationshipUpdate = Spiceport.Core.RelationshipUpdate;
@@ -94,12 +93,12 @@ public sealed class CorpusDifferentialTests
         }
     }
 
-    [SkippableTheory]
+    [Theory]
     [MemberData(nameof(CorpusFiles))]
     public async Task Corpus_file_agrees_with_real_SpiceDB(string fileName)
     {
-        Skip.IfNot(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
-        Skip.If(SkippedFiles.TryGetValue(fileName, out var skipReason), $"{fileName}: {skipReason}");
+        Assert.SkipUnless(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
+        Assert.SkipWhen(SkippedFiles.TryGetValue(fileName, out var skipReason), $"{fileName}: {skipReason}");
 
         var path = Path.Combine(AppContext.BaseDirectory, "TestData", fileName);
         var file = ValidationFileLoader.LoadResolved(path);

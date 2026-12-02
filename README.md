@@ -78,13 +78,27 @@ docs/                         architecture analysis + the Zanzibar paper
 
 ## Build & test
 
-Requires the .NET 10 SDK. Docker is required only for the grain-storage durability tests
-(Testcontainers PostgreSQL).
+Requires the .NET 10 SDK (`global.json` selects the latest installed stable .NET 10 feature band).
+Docker is required for the grain-storage durability and real-SpiceDB differential tests
+(Testcontainers runs PostgreSQL and SpiceDB containers).
 
 ```bash
 dotnet build                 # build the solution
-dotnet test                  # run all tests (durability tests spin up a Postgres container)
+dotnet test                  # run all tests (container tests start PostgreSQL and SpiceDB)
 ```
+
+NuGet package versions are managed centrally in [`Directory.Packages.props`](Directory.Packages.props)
+using Central Package Management (CPM). Project files declare versionless `PackageReference` items;
+update the central file to change a package version across the solution.
+
+Orleans packages are pinned to **10.4.2**; .NET platform packages and Npgsql stay on the **10.x**
+release line. Tests use **xunit.v3.mtp-off 4.0.3** with the VSTest adapter, so the `dotnet test`
+commands above and CI continue to use VSTest. Dynamic skips use xUnit v3's built-in assertions.
+
+依赖版本统一由根目录 `Directory.Packages.props` 管理。目标框架和 SDK 保持 .NET 10，
+Orleans 固定为 10.4.2，.NET 平台包及 Npgsql 使用 10.x 稳定版本，不引入 11.x 包。
+测试框架迁移为 `xunit.v3.mtp-off 4.0.3`，继续通过 VSTest 和 `dotnet test` 运行；
+动态跳过测试使用 xUnit v3 内置断言，Docker 不可用时仍显式报告容器测试跳过。
 
 ## Run
 
