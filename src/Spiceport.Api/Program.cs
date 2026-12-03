@@ -1,16 +1,25 @@
 using Microsoft.Extensions.Options;
+using Orleans.Dashboard;
 using Spiceport.Api;
 using Spiceport.Datastore;
 using Spiceport.Grains;
 using Spiceport.Server.Hosting;
+using Spiceport.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults();
+builder.Services.AddSingleton<ApiReadiness>();
+builder.Services.AddHealthChecks().AddCheck<DatastoreReadinessHealthCheck>("datastore");
+var dashboardEnabled = builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("Orleans:Dashboard:Enabled");
 
 // Co-host the Orleans silo in this process. With an in-process silo, Orleans auto-provides
 // IGrainFactory / IClusterClient to DI, so the gRPC service can resolve grains directly.
 builder.Host.UseOrleans(silo =>
 {
     silo.UseLocalhostClustering();
+    silo.AddActivityPropagation();
+    if (dashboardEnabled)
+        silo.AddDashboard();
     // CheckGrain's per-activation reply memo (default ON) needs a matching idle-collection age so a
     // warm activation survives long enough between calls for the memo to pay off.
     silo.AddActivationMemoCollectionAge();
@@ -50,6 +59,9 @@ builder.Services.AddTransient<AuthzedPermissionsV1Service>();
 builder.Services.AddTransient<AuthzedSchemaV1Service>();
 
 var app = builder.Build();
+app.MapDefaultEndpoints();
+if (dashboardEnabled)
+    app.MapOrleansDashboard(routePrefix: "/orleans");
 
 app.MapGrpcService<PermissionsGrpcService>();
 app.MapGrpcService<WatchGrpcService>();
@@ -70,5 +82,6 @@ await app.StartAsync();
 
 // Seed relationships once at startup so CheckPermission returns a real answer.
 await SeedData.SeedAsync(app.Services.GetRequiredService<IDatastore>());
+app.Services.GetRequiredService<ApiReadiness>().MarkReady();
 
 await app.WaitForShutdownAsync();

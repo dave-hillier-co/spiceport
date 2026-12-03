@@ -1,0 +1,5 @@
+{
+  "appHost": {
+    "path": "hosting/Spiceport.AppHost/Spiceport.AppHost.csproj"
+  }
+}

@@ -40,10 +40,10 @@
     <None Include="..\Spiceport.Conformance.Tests\TestData\*.yaml" Link="TestData\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- Vendored Orleans AdoNet Postgres persistence schema (v10.1.0), applied by the durability test's
+  <!-- Shared Orleans AdoNet Postgres persistence schema (vendored v10.1.0), applied by the durability test's
        Testcontainers fixture before a silo uses AdoNet grain storage. The 10.1.0 nupkg ships no SQL. -->
   <ItemGroup>
-    <None Include="Durability\OrleansSql\*.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\hosting\Spiceport.StorageInitializer\Sql\*.sql" Link="Durability\OrleansSql\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

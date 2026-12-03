@@ -79,7 +79,8 @@ docs/                         architecture analysis + the Zanzibar paper
 ## Build & test
 
 Requires the .NET 10 SDK (`global.json` selects the latest installed stable .NET 10 feature band).
-Docker is required for the grain-storage durability and real-SpiceDB differential tests
+Building the solution also requires the Aspire 17.0.0 CLI bundle for the AppHost.
+Docker is required for the hosting/initialization, grain-storage durability and real-SpiceDB differential tests
 (Testcontainers runs PostgreSQL and SpiceDB containers).
 
 ```bash
@@ -101,6 +102,16 @@ Orleans 固定为 10.4.2，.NET 平台包及 Npgsql 使用 10.x 稳定版本，�
 动态跳过测试使用 xUnit v3 内置断言，Docker 不可用时仍显式报告容器测试跳过。
 
 ## Run
+
+For a single local entry point that starts PostgreSQL, initializes Orleans storage, starts the API
+and exposes telemetry in the Aspire Dashboard, see [the hosting guide](hosting/README.md):
+
+```bash
+aspire run --apphost hosting/Spiceport.AppHost/Spiceport.AppHost.csproj
+```
+
+使用上述 AppHost 可统一启动 PostgreSQL、存储初始化程序及 API，并查看 Aspire 和 Orleans Dashboard。
+详见 [hosting 使用说明](hosting/README.md)。
 
 The API host co-hosts an Orleans silo and the gRPC services in one process:
 

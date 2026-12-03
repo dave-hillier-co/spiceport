@@ -37,6 +37,12 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # AppHost compilation needs the Aspire CLI bundle, but CI never runs the AppHost.
+      - name: Install Aspire CLI
+        run: |
+          dotnet tool install --tool-path "$RUNNER_TEMP/aspire-cli" Aspire.Cli --version 17.0.0
+          echo "$RUNNER_TEMP/aspire-cli" >> "$GITHUB_PATH"
+
       # Fails loudly and early when the runner is missing a tool. Docker is not
       # optional here: the durability and differential suites SKIP without it, so
       # a runner that lost its daemon would turn them into silent passes.
@@ -92,6 +98,9 @@ jobs:
       # tool check above asserted.
       - name: Grains
         run: dotnet test tests/Spiceport.Grains.Tests --no-build --blame-hang-timeout 10m
+
+      - name: Hosting initialization
+        run: dotnet test tests/Spiceport.Hosting.Tests --no-build --blame-hang-timeout 10m
 
       # The only external oracle: seeded random worlds through a real
       # authzed/spicedb container and the in-process grain mesh.

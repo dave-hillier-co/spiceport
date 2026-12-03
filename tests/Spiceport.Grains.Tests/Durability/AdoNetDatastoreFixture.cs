@@ -10,7 +10,8 @@ namespace Spiceport.Grains.Tests.Durability;
 /// connection string, shared by the whole test class (the durability proof needs the SAME store before
 /// and after the grain reactivates). Requires Docker (Testcontainers), like the rest of the Postgres
 /// tests in this repo. The Orleans 10.1.0 AdoNet nupkg ships NO SQL, so the two persistence scripts are
-/// vendored under <c>Durability/OrleansSql</c> and applied here (Main first, then Persistence).
+/// shared with <c>hosting/Spiceport.StorageInitializer/Sql</c> and copied to the test output under
+/// <c>Durability/OrleansSql</c> (Main first, then Persistence).
 /// </summary>
 public sealed class AdoNetDatastoreFixture : IAsyncLifetime
 {
