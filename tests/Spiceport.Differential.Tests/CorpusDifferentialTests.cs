@@ -137,6 +137,9 @@ public sealed class CorpusDifferentialTests
                 }
             }
 
+            // SpiceDB rejects changing the parameter set of an existing caveat even after its tuples
+            // are removed. Clear the old catalog so files can independently reuse caveat names.
+            await spiceDbClient.WriteSchemaAsync(new V1::WriteSchemaRequest { Schema = "definition spiceport_test_reset {}" });
             await spiceDbClient.WriteSchemaAsync(new V1::WriteSchemaRequest { Schema = file.SchemaText });
             await WriteRelationshipsAsync(spiceDbClient, cluster, file.Relationships);
 

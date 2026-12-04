@@ -18,5 +18,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\hosting\Spiceport.StorageInitializer\Spiceport.StorageInitializer.csproj" />
     <ProjectReference Include="..\..\src\Spiceport.Api\Spiceport.Api.csproj" />
+    <ProjectReference Include="..\..\hosting\Spiceport.ServiceDefaults\Spiceport.ServiceDefaults.csproj" />
   </ItemGroup>
 </Project>
