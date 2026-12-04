@@ -8,10 +8,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Grpc.Net.Client" Version="2.80.0" />
-    <PackageReference Include="Microsoft.Orleans.Persistence.Memory" Version="10.1.0" />
-    <PackageReference Include="Microsoft.Orleans.Sdk" Version="10.1.0" />
-    <PackageReference Include="Microsoft.Orleans.TestingHost" Version="10.1.0" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="Microsoft.Orleans.Persistence.Memory" />
+    <PackageReference Include="Microsoft.Orleans.Sdk" />
+    <PackageReference Include="Microsoft.Orleans.TestingHost" />
   </ItemGroup>
 
   <PropertyGroup>

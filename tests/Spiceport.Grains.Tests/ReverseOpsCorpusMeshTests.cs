@@ -36,7 +36,7 @@ public class ReverseOpsCorpusMeshTests
         return ValidationFileLoader.LoadFromFile(path);
     }
 
-    private static async Task SeedAsync(IDatastore datastore, ValidationFile file)
+    private static async Task SeedAsync(CancellationToken cancellationToken, IDatastore datastore, ValidationFile file)
     {
         if (file.Relationships.Count == 0)
         {
@@ -46,7 +46,7 @@ public class ReverseOpsCorpusMeshTests
         var updates = file.Relationships
             .Select(r => new RelationshipUpdate(r, UpdateOperation.Create))
             .ToList();
-        await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates));
+        await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates), cancellationToken: cancellationToken);
     }
 
     // The reverse LOOKUP ops stream from the in-process ReverseOps helper; collect the whole stream so the
@@ -123,7 +123,7 @@ public class ReverseOpsCorpusMeshTests
     {
         var file = LoadCorpus("indirectnestedgroups.yaml");
         await using var cluster = await MeshTestCluster.CreateAsync(file.SchemaText);
-        await SeedAsync(cluster.Datastore, file);
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, file);
 
         var subjects = await LookupSubjectsViaMesh(cluster, new LookupSubjectsArgs(
             "document", "firstdoc", "view", "user", CoreConstants.Ellipsis,
@@ -147,10 +147,7 @@ public class ReverseOpsCorpusMeshTests
         // (2) Consistency invariant: every returned subject is Member-or-Caveated under mesh Check.
         foreach (var s in subjects)
         {
-            var check = await cluster.Checker.Check(
-                "document", "firstdoc", "view",
-                new ObjectAndRelation("user", s.SubjectId, CoreConstants.Ellipsis),
-                caveatContext: null);
+            var check = await cluster.Checker.Check("document", "firstdoc", "view", new ObjectAndRelation("user", s.SubjectId, CoreConstants.Ellipsis), caveatContext: null, ct: TestContext.Current.CancellationToken);
             Assert.True(
                 check.Verdict is Membership.Member or Membership.Caveated,
                 $"LookupSubjects returned user:{s.SubjectId} but Check says {check.Verdict}");
@@ -162,7 +159,7 @@ public class ReverseOpsCorpusMeshTests
     {
         var file = LoadCorpus("indirectnestedgroups.yaml");
         await using var cluster = await MeshTestCluster.CreateAsync(file.SchemaText);
-        await SeedAsync(cluster.Datastore, file);
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, file);
 
         // tom is a direct viewer AND a non-intern member of engineering, so reachable on firstdoc.
         var resources = await LookupResourcesViaMesh(cluster, new LookupResourcesArgs(
@@ -179,10 +176,7 @@ public class ReverseOpsCorpusMeshTests
         // (2) Consistency invariant: every returned resource is Member-or-Caveated under mesh Check.
         foreach (var r in resources)
         {
-            var check = await cluster.Checker.Check(
-                "document", r.ResourceId, "view",
-                new ObjectAndRelation("user", "tom", CoreConstants.Ellipsis),
-                caveatContext: null);
+            var check = await cluster.Checker.Check("document", r.ResourceId, "view", new ObjectAndRelation("user", "tom", CoreConstants.Ellipsis), caveatContext: null, ct: TestContext.Current.CancellationToken);
             Assert.True(
                 check.Verdict is Membership.Member or Membership.Caveated,
                 $"LookupResources returned document:{r.ResourceId} but Check says {check.Verdict}");
@@ -194,7 +188,7 @@ public class ReverseOpsCorpusMeshTests
     {
         var file = LoadCorpus("indirectnestedgroups.yaml");
         await using var cluster = await MeshTestCluster.CreateAsync(file.SchemaText);
-        await SeedAsync(cluster.Datastore, file);
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, file);
 
         var reply = await cluster.ReverseOps.ExpandPermissionTree(
             new ExpandTreeArgs("document", "firstdoc", "view", ExpandModeWire.Shallow));
@@ -209,10 +203,7 @@ public class ReverseOpsCorpusMeshTests
         var directUsers = CollectDirectUserSubjects(reply.Root);
         foreach (var id in directUsers)
         {
-            var check = await cluster.Checker.Check(
-                "document", "firstdoc", "view",
-                new ObjectAndRelation("user", id, CoreConstants.Ellipsis),
-                caveatContext: null);
+            var check = await cluster.Checker.Check("document", "firstdoc", "view", new ObjectAndRelation("user", id, CoreConstants.Ellipsis), caveatContext: null, ct: TestContext.Current.CancellationToken);
             Assert.True(
                 check.Verdict is Membership.Member or Membership.Caveated,
                 $"Expand surfaced user:{id} as a direct subject but Check says {check.Verdict}");
@@ -229,7 +220,7 @@ public class ReverseOpsCorpusMeshTests
     {
         var file = LoadCorpus("basiccaveat.yaml");
         await using var cluster = await MeshTestCluster.CreateAsync(file.SchemaText);
-        await SeedAsync(cluster.Datastore, file);
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, file);
 
         // No request context: tracy is unconditional, sarah is caveated (missing somecondition),
         // tom's written context (42) satisfies the caveat, fred's written context (41) fails it.
@@ -263,10 +254,7 @@ public class ReverseOpsCorpusMeshTests
         // (using the same null request context).
         foreach (var s in subjects)
         {
-            var check = await cluster.Checker.Check(
-                "document", "firstdoc", "view",
-                new ObjectAndRelation("user", s.SubjectId, CoreConstants.Ellipsis),
-                caveatContext: null);
+            var check = await cluster.Checker.Check("document", "firstdoc", "view", new ObjectAndRelation("user", s.SubjectId, CoreConstants.Ellipsis), caveatContext: null, ct: TestContext.Current.CancellationToken);
             Assert.True(
                 check.Verdict is Membership.Member or Membership.Caveated,
                 $"Caveat LookupSubjects returned user:{s.SubjectId} but Check says {check.Verdict}");
@@ -280,7 +268,7 @@ public class ReverseOpsCorpusMeshTests
     {
         var file = LoadCorpus("basiccaveat.yaml");
         await using var cluster = await MeshTestCluster.CreateAsync(file.SchemaText);
-        await SeedAsync(cluster.Datastore, file);
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, file);
 
         // Provide somecondition=42 so the caveated subjects resolve to definite members.
         var context = new Dictionary<string, object?> { ["somecondition"] = 42L };
@@ -303,10 +291,7 @@ public class ReverseOpsCorpusMeshTests
         // with the same context.
         foreach (var r in resources)
         {
-            var check = await cluster.Checker.Check(
-                "document", r.ResourceId, "view",
-                new ObjectAndRelation("user", "sarah", CoreConstants.Ellipsis),
-                caveatContext: context);
+            var check = await cluster.Checker.Check("document", r.ResourceId, "view", new ObjectAndRelation("user", "sarah", CoreConstants.Ellipsis), caveatContext: context, ct: TestContext.Current.CancellationToken);
             Assert.True(
                 check.Verdict is Membership.Member or Membership.Caveated,
                 $"Caveat LookupResources returned document:{r.ResourceId} but Check says {check.Verdict}");

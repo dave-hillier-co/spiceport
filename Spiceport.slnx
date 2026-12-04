@@ -1,4 +1,9 @@
 <Solution>
+  <Folder Name="/hosting/">
+    <Project Path="hosting/Spiceport.AppHost/Spiceport.AppHost.csproj" />
+    <Project Path="hosting/Spiceport.ServiceDefaults/Spiceport.ServiceDefaults.csproj" />
+    <Project Path="hosting/Spiceport.StorageInitializer/Spiceport.StorageInitializer.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Spiceport.Api/Spiceport.Api.csproj" />
     <Project Path="src/Spiceport.Core/Spiceport.Core.csproj" />
@@ -14,6 +19,7 @@
     <Project Path="tests/Spiceport.Differential.Tests/Spiceport.Differential.Tests.csproj" />
     <Project Path="tests/Spiceport.Engine.Tests/Spiceport.Engine.Tests.csproj" />
     <Project Path="tests/Spiceport.Grains.Tests/Spiceport.Grains.Tests.csproj" />
+    <Project Path="tests/Spiceport.Hosting.Tests/Spiceport.Hosting.Tests.csproj" />
     <Project Path="tests/Spiceport.Schema.Tests/Spiceport.Schema.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">

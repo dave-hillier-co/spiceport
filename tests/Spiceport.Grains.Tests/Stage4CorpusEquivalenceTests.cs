@@ -38,7 +38,7 @@ public class Stage4CorpusEquivalenceTests
 
         var store = new ReferenceDatastore();
         var rev = await store.ReadWriteTx(tx => tx.WriteRelationships(
-            file.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList()));
+            file.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList()), cancellationToken: TestContext.Current.CancellationToken);
         var reader = store.SnapshotReader(rev);
 
         // Distinct (subject, resourceType, permission) shapes drawn from the file's assertions.
@@ -53,21 +53,20 @@ public class Stage4CorpusEquivalenceTests
             if (subject.ObjectId == CoreConstants.PublicWildcard)
                 continue; // a wildcard subject is not a concrete LookupResources query
 
-            var live = await Collect(engine.LookupResources(
+            var live = await Collect(TestContext.Current.CancellationToken, engine.LookupResources(
                 reader, subject.ObjectType, subject.ObjectId, subject.Relation, resourceType, permission,
-                coveredCandidateIds: null, context));
+                coveredCandidateIds: null, context, cancellationToken: TestContext.Current.CancellationToken));
 
             IReadOnlyList<string>? candidates = null;
             if (coverage.TryGetYields(resourceType, permission, out var yields))
             {
-                var nodes = await MembershipWalk.LocalClosure(
-                    reader, coverage, new MembershipWalk.SubjectKey(subject.ObjectType, subject.ObjectId, subject.Relation));
+                var nodes = await MembershipWalk.LocalClosure(reader, coverage, new MembershipWalk.SubjectKey(subject.ObjectType, subject.ObjectId, subject.Relation), TestContext.Current.CancellationToken);
                 candidates = MembershipWalk.ToCoveredCandidates(nodes, yields, resourceType, subject.ObjectType, subject.ObjectId);
             }
 
-            var walked = await Collect(engine.LookupResources(
+            var walked = await Collect(TestContext.Current.CancellationToken, engine.LookupResources(
                 reader, subject.ObjectType, subject.ObjectId, subject.Relation, resourceType, permission,
-                candidates, context));
+                candidates, context, cancellationToken: TestContext.Current.CancellationToken));
 
             // Compare the per-resource collapsed verdict. The live engine has NO global dedup (it may emit a
             // resource once per entrypoint); the walked path Checks each id once. A duplicate is not a
@@ -86,10 +85,10 @@ public class Stage4CorpusEquivalenceTests
         string.Join(",", d.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}:{kv.Value}"));
 
     // Collapse a result stream to one verdict per resource id (Member dominates Caveated).
-    private static async Task<Dictionary<string, Membership>> Collect(IAsyncEnumerable<FoundResource> e)
+    private static async Task<Dictionary<string, Membership>> Collect(CancellationToken cancellationToken, IAsyncEnumerable<FoundResource> e)
     {
         var map = new Dictionary<string, Membership>();
-        await foreach (var f in e)
+        await foreach (var f in e.WithCancellation(cancellationToken))
         {
             if (!map.TryGetValue(f.ResourceId, out var existing) || (existing == Membership.Caveated && f.Membership == Membership.Member))
                 map[f.ResourceId] = f.Membership;

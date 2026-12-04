@@ -61,7 +61,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -92,7 +93,8 @@ public class AuthzedWatchV1ServiceTests
 
         await WriteViewer(cluster, "document", "doc2", "bob");
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -123,7 +125,8 @@ public class AuthzedWatchV1ServiceTests
             """);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -148,14 +151,14 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
         var watchTask = service.Watch(new V1::WatchRequest(), writer, ctx);
 
         cts.Cancel();
-        await watchTask.WaitAsync(TimeSpan.FromSeconds(10));
+        await watchTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         Assert.True(watchTask.IsCompletedSuccessfully);
         Assert.Empty(writer.Collected);
@@ -167,7 +170,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -198,7 +202,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -232,7 +237,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -271,7 +277,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -311,7 +318,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(GroupSchema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -348,7 +356,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(GroupSchema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -381,7 +390,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(GroupSchema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -453,7 +463,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(GroupSchema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -473,7 +484,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -503,7 +515,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -531,7 +544,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -591,7 +605,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
         var watchTask = service.Watch(new V1::WatchRequest(), writer, ctx);
@@ -617,7 +632,8 @@ public class AuthzedWatchV1ServiceTests
         var service = Service(cluster);
         var permissions = Permissions(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var ctx = new FakeServerCallContext(cts.Token);
         var seed = TouchViewer("document", "doc1", "alice");
         seed.Updates.Add(new V1::RelationshipUpdate
@@ -659,7 +675,8 @@ public class AuthzedWatchV1ServiceTests
         var service = Service(cluster);
         var permissions = Permissions(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
         var request = new V1::WatchRequest();
@@ -856,7 +873,8 @@ public class AuthzedWatchV1ServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<V1::WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -875,7 +893,8 @@ public class AuthzedWatchV1ServiceTests
         var head = await cluster.Datastore.HeadRevision(CancellationToken.None);
         var foreign = ZedTokens.FromRevision(head.Revision, head.SchemaHash, "another-datastore");
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var ex = await Assert.ThrowsAsync<RpcException>(() => service.Watch(
             Request(startCursor: foreign.Token), new CollectingStreamWriter<V1::WatchResponse>(),
             new FakeServerCallContext(cts.Token)));
@@ -896,7 +915,8 @@ public class AuthzedWatchV1ServiceTests
 
         async Task<RpcException> Rejected(V1::RelationshipFilter filter)
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(30));
             return await Assert.ThrowsAsync<RpcException>(() => service.Watch(
                 Request(filters: [filter]), new CollectingStreamWriter<V1::WatchResponse>(),
                 new FakeServerCallContext(cts.Token)));
@@ -953,7 +973,8 @@ public class AuthzedWatchV1ServiceTests
 
         public async Task<T> WaitForNext(TimeSpan timeout, Task? watchTask = null)
         {
-            using var cts = new CancellationTokenSource(timeout);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            cts.CancelAfter(timeout);
             var read = _channel.Reader.ReadAsync(cts.Token).AsTask();
             if (watchTask is not null)
             {

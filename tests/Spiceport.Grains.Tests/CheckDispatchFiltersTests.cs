@@ -58,13 +58,11 @@ public class CheckDispatchFiltersTests
                     new ObjectAndRelation("group", "b", "member"),
                     new ObjectAndRelation("group", "a", "member")),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         cluster.ResetMetrics();
 
-        await Assert.ThrowsAsync<MaxDepthExceededException>(() => cluster.Checker.Check(
-            "group", "a", "member",
-            new ObjectAndRelation("user", "x", CoreConstants.Ellipsis), null));
+        await Assert.ThrowsAsync<MaxDepthExceededException>(() => cluster.Checker.Check("group", "a", "member", new ObjectAndRelation("user", "x", CoreConstants.Ellipsis), null, ct: TestContext.Current.CancellationToken));
 
         // The cycle burns through many real grain hops before the budget runs out — each one crossed the
         // incoming filter's boundary and was counted, proving this genuinely ran the mesh rather than
@@ -85,9 +83,9 @@ public class CheckDispatchFiltersTests
                     new ObjectAndRelation("document", "readme", "viewer"),
                     new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis)),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
-        var head = await cluster.Datastore.HeadRevision();
+        var head = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         var schemaHash = cluster.SchemaProvider.Current.SchemaHash;
         var key = GrainKey.Build(
             new ObjectAndRelation("document", "readme", "view"),
@@ -97,7 +95,7 @@ public class CheckDispatchFiltersTests
         var grain = cluster.GrainFactory.GetGrain<ICheckGrain>(key);
 
         cluster.ResetMetrics();
-        using var cancellation = new CancellationTokenSource();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         // DepthRemaining = 0: the incoming filter must reject this BEFORE the grain body (and hence its
         // activation-memo lookup) ever runs. If the filter did not exist, this would instead reach

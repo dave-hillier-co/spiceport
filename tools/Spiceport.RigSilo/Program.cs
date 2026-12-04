@@ -64,7 +64,7 @@ builder.Host.UseOrleans(silo =>
         clusterId: clusterId);
     silo.AddActivationMemoCollectionAge();
     silo.AddDatastoreGrainStorage(builder.Configuration);
-    silo.AddCustomStorageBasedLogConsistencyProvider("CustomStorage");
+    silo.AddStateStorageBasedLogConsistencyProvider("StateStorage");
     silo.UseInMemoryReminderService();
 
     // Registered unconditionally so BOTH A/B arms are explicit rather than one riding the library

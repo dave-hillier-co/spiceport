@@ -19,7 +19,7 @@ public class GraphShardCatchUpTests
         }
         """;
 
-    private static Task Write(MeshTestCluster cluster, string subject) =>
+    private static Task Write(CancellationToken cancellationToken, MeshTestCluster cluster, string subject) =>
         cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(
         [
             new RelationshipUpdate(
@@ -27,7 +27,7 @@ public class GraphShardCatchUpTests
                     new ObjectAndRelation("doc", "d1", "viewer"),
                     new ObjectAndRelation("user", subject, CoreConstants.Ellipsis)),
                 UpdateOperation.Touch),
-        ]));
+        ]), cancellationToken: cancellationToken);
 
     [Fact]
     public async Task Concurrent_readers_share_one_catch_up()
@@ -36,13 +36,13 @@ public class GraphShardCatchUpTests
         var shard = cluster.GrainFactory.GetGrain<IGraphShardGrain>(
             GraphShardGrainKey.Build(GraphShardKeyWire.ForResource("doc", "d1")));
 
-        await Write(cluster, "u0");
-        var warm = await cluster.Datastore.HeadRevision();
+        await Write(TestContext.Current.CancellationToken, cluster, "u0");
+        var warm = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         await shard.RowsAt(((TimestampRevision)warm.Revision).TimestampNanosSinceEpoch, filter: null, CancellationToken.None);
 
         for (var i = 1; i <= 5; i++)
-            await Write(cluster, $"u{i}");
-        var head = ((TimestampRevision)(await cluster.Datastore.HeadRevision()).Revision).TimestampNanosSinceEpoch;
+            await Write(TestContext.Current.CancellationToken, cluster, $"u{i}");
+        var head = ((TimestampRevision)(await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken)).Revision).TimestampNanosSinceEpoch;
 
         var before = cluster.SequencerMetricsSnapshot().ReadFrom;
         var replies = await Task.WhenAll(Enumerable.Range(0, 20)

@@ -159,10 +159,10 @@ public sealed class Stage1JournaledWritePathTests
         // Independent reference model: the SAME ops through a fresh ReferenceDatastore yield the same live set.
         var reference = new ReferenceDatastore();
         await RunWorkload(reference);
-        var referenceHead = await reference.HeadRevision();
+        var referenceHead = await reference.HeadRevision(TestContext.Current.CancellationToken);
         var referenceReader = reference.SnapshotReader(referenceHead.Revision);
         var referenceSet = new SortedSet<string>();
-        await foreach (var r in referenceReader.QueryRelationships(new RelationshipsFilter()))
+        await foreach (var r in referenceReader.QueryRelationships(new RelationshipsFilter(), TestContext.Current.CancellationToken))
             referenceSet.Add(Identity(r));
         // Compare identity sets (revisions differ between backends; expiration is dropped symmetrically by
         // the same QueryRelationships path, so exclude the expiring row's possibly-filtered state by using
@@ -209,16 +209,16 @@ public sealed class Stage1JournaledWritePathTests
         {
             await tx.WriteCounter("x", new RelationshipsFilter { OptionalResourceType = "doc" });
             await tx.DeleteCounter("x");
-        });
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         // Case 2: "y" live, then unregister+register "y" in ONE commit -> net live over existing. Pre-fix the
         // fold replayed WriteCounter("y", ...) over a base with "y" still live and threw AlreadyRegistered.
-        await ds.ReadWriteTx(tx => tx.WriteCounter("y", new RelationshipsFilter { OptionalResourceType = "doc" }));
+        await ds.ReadWriteTx(tx => tx.WriteCounter("y", new RelationshipsFilter { OptionalResourceType = "doc" }), cancellationToken: TestContext.Current.CancellationToken);
         await ds.ReadWriteTx(async tx =>
         {
             await tx.DeleteCounter("y");
             await tx.WriteCounter("y", new RelationshipsFilter { OptionalResourceType = "folder" });
-        });
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         // Re-folding every event from empty must not throw, and must reproduce the grain's counter state.
         var events = (await grain.ReadFrom(from, int.MaxValue)).Events;

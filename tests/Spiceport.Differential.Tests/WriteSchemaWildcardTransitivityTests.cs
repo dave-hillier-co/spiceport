@@ -118,11 +118,11 @@ public sealed class WriteSchemaWildcardTransitivityTests
         };
     }
 
-    [SkippableTheory]
+    [Theory]
     [MemberData(nameof(RejectedShapes))]
     public async Task Rejected_by_real_SpiceDB_is_also_rejected_by_Spiceport(string label, string schema)
     {
-        Skip.IfNot(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
+        Assert.SkipUnless(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
 
         using var spiceDbClient = new SpiceDbGrpcClient(_spiceDb.Address, _spiceDb.PreSharedKey);
         await ResetSpiceDbAsync(spiceDbClient);
@@ -141,11 +141,11 @@ public sealed class WriteSchemaWildcardTransitivityTests
             $"[{label}] expected FailedPrecondition, got {spiceportEx.StatusCode}: {spiceportEx.Status.Detail}");
     }
 
-    [SkippableTheory]
+    [Theory]
     [MemberData(nameof(AcceptedShapes))]
     public async Task Accepted_by_real_SpiceDB_is_also_accepted_by_Spiceport(string label, string schema)
     {
-        Skip.IfNot(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
+        Assert.SkipUnless(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
 
         using var spiceDbClient = new SpiceDbGrpcClient(_spiceDb.Address, _spiceDb.PreSharedKey);
         await ResetSpiceDbAsync(spiceDbClient);
@@ -168,10 +168,10 @@ public sealed class WriteSchemaWildcardTransitivityTests
     /// the write outright ("cannot delete object definition ... as at least one relationship exists under
     /// it"), which is exactly the order-dependent failure the theories above must be immune to.
     /// </summary>
-    [SkippableFact]
+    [Fact]
     public async Task Reset_makes_schema_write_verdict_independent_of_residual_relationships()
     {
-        Skip.IfNot(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
+        Assert.SkipUnless(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
 
         using var spiceDbClient = new SpiceDbGrpcClient(_spiceDb.Address, _spiceDb.PreSharedKey);
         await ResetSpiceDbAsync(spiceDbClient);

@@ -19,8 +19,7 @@ namespace Spiceport.Differential.Tests;
 /// <c>StartAsync</c> both happen inside <see cref="InitializeAsync"/>'s try/catch (never in a field
 /// initializer, which would run before any try/catch and escape it), so a Docker-absent environment sets
 /// <see cref="Available"/> false and <see cref="SkipReason"/> rather than throwing out of the fixture
-/// constructor. Tests gate on it via <c>Skip.IfNot(_fixture.Available, ...)</c> from Xunit.SkippableFact
-/// (already a project dependency here, and the same package the durability suite uses) -- SKIPPED, not
+/// constructor. Tests gate on it via xUnit v3's built-in <c>Assert.SkipUnless(_fixture.Available, ...)</c> -- SKIPPED, not
 /// FAILED, when Docker is unavailable.
 /// </para>
 /// </remarks>
@@ -46,7 +45,7 @@ public sealed class SpiceDbContainerFixture : IAsyncLifetime
     /// <summary>The gRPC endpoint address for <see cref="SpiceDbGrpcClient"/>.</summary>
     public string Address { get; private set; } = string.Empty;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         try
         {
@@ -85,7 +84,7 @@ public sealed class SpiceDbContainerFixture : IAsyncLifetime
         Available = true;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_container is not null)
             await _container.DisposeAsync();

@@ -77,7 +77,7 @@ public class DataPlaneMeshTests
             new WriteRelationshipsArgs(new List<RelationshipUpdateWire> { Touch("readme", "viewer", "alice") }));
         Assert.False(string.IsNullOrEmpty(writeReply.WrittenAtToken));
 
-        var result = await cluster.Checker.Check("document", "readme", "view", User("alice"), null);
+        var result = await cluster.Checker.Check("document", "readme", "view", User("alice"), null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.Member, result.Verdict);
 
         // The token is an opaque, base64-encoded ZedToken payload.
@@ -160,7 +160,7 @@ public class DataPlaneMeshTests
             new WriteRelationshipsArgs(new List<RelationshipUpdateWire> { Touch("readme", "editor", "bob") }));
 
         var hashA = cluster.SchemaProvider.Current.SchemaHash;
-        var before = await cluster.Checker.Check("document", "readme", "view", User("bob"), null);
+        var before = await cluster.Checker.Check("document", "readme", "view", User("bob"), null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.NotMember, before.Verdict);
 
         // Schema B: view = viewer + editor. Swap the live schema -> new hash.
@@ -170,7 +170,7 @@ public class DataPlaneMeshTests
 
         // Same check must now be HAS_PERMISSION: the stale hash(A) NO entry can never be returned
         // because every new cache/grain key is prefixed with the current hash(B).
-        var after = await cluster.Checker.Check("document", "readme", "view", User("bob"), null);
+        var after = await cluster.Checker.Check("document", "readme", "view", User("bob"), null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.Member, after.Verdict);
     }
 
@@ -181,12 +181,12 @@ public class DataPlaneMeshTests
         await cluster.Relationships.WriteRelationships(
             new WriteRelationshipsArgs(new List<RelationshipUpdateWire> { Touch("readme", "editor", "bob") }));
 
-        var before = await cluster.Checker.Check("document", "readme", "view", User("bob"), null);
+        var before = await cluster.Checker.Check("document", "readme", "view", User("bob"), null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.Member, before.Verdict);
 
         await cluster.WriteSchema(ViewerOnlySchema);
 
-        var after = await cluster.Checker.Check("document", "readme", "view", User("bob"), null);
+        var after = await cluster.Checker.Check("document", "readme", "view", User("bob"), null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.NotMember, after.Verdict);
     }
 
@@ -248,7 +248,7 @@ public class DataPlaneMeshTests
 
         // Live schema snapshot untouched, and the check still resolves against the old schema.
         Assert.Equal(hashBefore, cluster.SchemaProvider.Current.SchemaHash);
-        var check = await cluster.Checker.Check("document", "readme", "view", User("alice"), null);
+        var check = await cluster.Checker.Check("document", "readme", "view", User("alice"), null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.Member, check.Verdict);
     }
 

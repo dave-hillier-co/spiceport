@@ -55,13 +55,13 @@ public class MetamorphicInvariantTests
 
         var store = new ReferenceDatastore();
         var rev = await store.ReadWriteTx(tx => tx.WriteRelationships(
-            world.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()));
+            world.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()), cancellationToken: TestContext.Current.CancellationToken);
 
         var sample = SampleUniverse(world, seed);
         var readerBefore = store.SnapshotReader(rev);
         var before = new Dictionary<(string DocId, string UserId), Membership>();
         foreach (var point in sample)
-            before[point] = (await check.Check(readerBefore, "document", point.DocId, "view", Onr("user", point.UserId))).Verdict;
+            before[point] = (await check.Check(readerBefore, "document", point.DocId, "view", Onr("user", point.UserId), cancellationToken: TestContext.Current.CancellationToken)).Verdict;
 
         // A resource id outside the alphabet, on a relation whose object type (document) is never an
         // allowed subject type anywhere in the schema -- so this write cannot participate in any other
@@ -70,12 +70,12 @@ public class MetamorphicInvariantTests
         var freshRel = Relationship.Create(
             new ObjectAndRelation("document", freshDoc, "viewer"), Onr("user", world.Users[0]));
         var rev2 = await store.ReadWriteTx(tx => tx.WriteRelationships(
-            [new RelationshipUpdate(freshRel, UpdateOperation.Touch)]));
+            [new RelationshipUpdate(freshRel, UpdateOperation.Touch)]), cancellationToken: TestContext.Current.CancellationToken);
         var readerAfter = store.SnapshotReader(rev2);
 
         foreach (var point in sample)
         {
-            var after = (await check.Check(readerAfter, "document", point.DocId, "view", Onr("user", point.UserId))).Verdict;
+            var after = (await check.Check(readerAfter, "document", point.DocId, "view", Onr("user", point.UserId), cancellationToken: TestContext.Current.CancellationToken)).Verdict;
             Assert.True(before[point] == after,
                 $"seed={seed}: irrelevant-tuple invariance broken for document:{point.DocId}/view, user:{point.UserId}: " +
                 $"was {before[point]}, now {after} after writing unrelated {freshRel}");
@@ -95,7 +95,7 @@ public class MetamorphicInvariantTests
 
         var store = new ReferenceDatastore();
         var rev = await store.ReadWriteTx(tx => tx.WriteRelationships(
-            world.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()));
+            world.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()), cancellationToken: TestContext.Current.CancellationToken);
 
         var rng = new Random(unchecked(seed * 7919 + 1));
         var toDelete = world.Relationships[rng.Next(world.Relationships.Count)];
@@ -104,15 +104,15 @@ public class MetamorphicInvariantTests
         var readerBefore = store.SnapshotReader(rev);
         var before = new Dictionary<(string DocId, string UserId), Membership>();
         foreach (var point in sample)
-            before[point] = (await check.Check(readerBefore, "document", point.DocId, "view_mono", Onr("user", point.UserId))).Verdict;
+            before[point] = (await check.Check(readerBefore, "document", point.DocId, "view_mono", Onr("user", point.UserId), cancellationToken: TestContext.Current.CancellationToken)).Verdict;
 
         var rev2 = await store.ReadWriteTx(tx => tx.WriteRelationships(
-            [new RelationshipUpdate(toDelete, UpdateOperation.Delete)]));
+            [new RelationshipUpdate(toDelete, UpdateOperation.Delete)]), cancellationToken: TestContext.Current.CancellationToken);
         var readerAfter = store.SnapshotReader(rev2);
 
         foreach (var point in sample)
         {
-            var after = (await check.Check(readerAfter, "document", point.DocId, "view_mono", Onr("user", point.UserId))).Verdict;
+            var after = (await check.Check(readerAfter, "document", point.DocId, "view_mono", Onr("user", point.UserId), cancellationToken: TestContext.Current.CancellationToken)).Verdict;
             Assert.False(before[point] == Membership.NotMember && after == Membership.Member,
                 $"seed={seed}: delete monotonicity broken -- deleting {toDelete} turned document:{point.DocId}/view_mono, " +
                 $"user:{point.UserId} from NotMember into Member");
@@ -129,24 +129,24 @@ public class MetamorphicInvariantTests
 
         var store = new ReferenceDatastore();
         var rev = await store.ReadWriteTx(tx => tx.WriteRelationships(
-            world.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()));
+            world.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()), cancellationToken: TestContext.Current.CancellationToken);
 
         var sample = SampleUniverse(world, seed);
         var readerBefore = store.SnapshotReader(rev);
         var before = new Dictionary<(string DocId, string UserId), Membership>();
         foreach (var point in sample)
-            before[point] = (await check.Check(readerBefore, "document", point.DocId, "view_mono", Onr("user", point.UserId))).Verdict;
+            before[point] = (await check.Check(readerBefore, "document", point.DocId, "view_mono", Onr("user", point.UserId), cancellationToken: TestContext.Current.CancellationToken)).Verdict;
 
         var rng = new Random(unchecked(seed * 104729 + 1));
         var toAdd = RandomAuthzWorlds.RandomRelationship(rng, world.Users, world.Groups, world.Folders, world.Documents);
 
         var rev2 = await store.ReadWriteTx(tx => tx.WriteRelationships(
-            [new RelationshipUpdate(toAdd, UpdateOperation.Touch)]));
+            [new RelationshipUpdate(toAdd, UpdateOperation.Touch)]), cancellationToken: TestContext.Current.CancellationToken);
         var readerAfter = store.SnapshotReader(rev2);
 
         foreach (var point in sample)
         {
-            var after = (await check.Check(readerAfter, "document", point.DocId, "view_mono", Onr("user", point.UserId))).Verdict;
+            var after = (await check.Check(readerAfter, "document", point.DocId, "view_mono", Onr("user", point.UserId), cancellationToken: TestContext.Current.CancellationToken)).Verdict;
             Assert.False(before[point] == Membership.Member && after == Membership.NotMember,
                 $"seed={seed}: add monotonicity broken -- adding {toAdd} turned document:{point.DocId}/view_mono, " +
                 $"user:{point.UserId} from Member into NotMember");

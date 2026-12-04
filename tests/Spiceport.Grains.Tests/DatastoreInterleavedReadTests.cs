@@ -179,12 +179,12 @@ public sealed class DatastoreInterleavedReadTests
         var appendTask = grain.Commit(TouchCommit("a", "alice", oldHead));
         try
         {
-            await Gate.HeadWriteParked.Task.WaitAsync(Timeout);
+            await Gate.HeadWriteParked.Task.WaitAsync(Timeout, TestContext.Current.CancellationToken);
 
             var headTask = grain.GetHead();
             var readTask = grain.ReadFrom(oldHead, -1);
             var combined = Task.WhenAll((Task)headTask, readTask);
-            var winner = await Task.WhenAny(combined, Task.Delay(Timeout));
+            var winner = await Task.WhenAny(combined, Task.Delay(Timeout, cancellationToken: TestContext.Current.CancellationToken));
 
             Assert.True(
                 ReferenceEquals(winner, combined),
@@ -216,13 +216,13 @@ public sealed class DatastoreInterleavedReadTests
         long? newHead1;
         try
         {
-            await Gate.HeadWriteParked.Task.WaitAsync(Timeout);
+            await Gate.HeadWriteParked.Task.WaitAsync(Timeout, TestContext.Current.CancellationToken);
 
-            var segmentDuringPark = await grain.ReadFrom(oldHead, -1).WaitAsync(Timeout);
+            var segmentDuringPark = await grain.ReadFrom(oldHead, -1).WaitAsync(Timeout, TestContext.Current.CancellationToken);
             Assert.Empty(segmentDuringPark.Events);
             Assert.Equal(oldHead, segmentDuringPark.HeadRevision);
 
-            var headDuringPark = await grain.GetHead().WaitAsync(Timeout);
+            var headDuringPark = await grain.GetHead().WaitAsync(Timeout, TestContext.Current.CancellationToken);
             Assert.Equal(oldHead, headDuringPark.Head);
         }
         finally
@@ -252,19 +252,19 @@ public sealed class DatastoreInterleavedReadTests
         var oldHead = (await grain.GetHead()).Head;
 
         Gate.ThrowOnceOnHeadWrite = true;
-        var reply = await grain.Commit(TouchCommit("a", "alice", oldHead)).WaitAsync(Timeout);
+        var reply = await grain.Commit(TouchCommit("a", "alice", oldHead)).WaitAsync(Timeout, TestContext.Current.CancellationToken);
 
         Assert.Null(reply.Failure);
         Assert.NotNull(reply.Revision);
 
-        var head = await grain.GetHead().WaitAsync(Timeout);
+        var head = await grain.GetHead().WaitAsync(Timeout, TestContext.Current.CancellationToken);
         Assert.Equal(reply.Revision, head.Head);
-        var segment = await grain.ReadFrom(oldHead, -1).WaitAsync(Timeout);
+        var segment = await grain.ReadFrom(oldHead, -1).WaitAsync(Timeout, TestContext.Current.CancellationToken);
         var committed = Assert.Single(segment.Events);
         Assert.Equal(reply.Revision, committed.Revision);
 
         // Writable again afterwards — the half of the contract the wedged-retry era could not assert.
-        var reply2 = await grain.Commit(TouchCommit("b", "bob", head.Head)).WaitAsync(Timeout);
+        var reply2 = await grain.Commit(TouchCommit("b", "bob", head.Head)).WaitAsync(Timeout, TestContext.Current.CancellationToken);
         Assert.Null(reply2.Failure);
         Assert.NotNull(reply2.Revision);
         Assert.True(reply2.Revision > reply.Revision);
@@ -295,8 +295,8 @@ public sealed class DatastoreInterleavedReadTests
         var boundary = grain.Commit(TouchCommit("k63", "u63", head));
         try
         {
-            await Gate.ShardWriteParked.Task.WaitAsync(Timeout);
-            var winner = await Task.WhenAny(boundary, Task.Delay(TimeSpan.FromMilliseconds(500)));
+            await Gate.ShardWriteParked.Task.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+            var winner = await Task.WhenAny(boundary, Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken: TestContext.Current.CancellationToken));
             Assert.False(ReferenceEquals(winner, boundary), "the boundary commit replied before its flush ran");
         }
         finally
@@ -304,7 +304,7 @@ public sealed class DatastoreInterleavedReadTests
             Gate.ShardWriteBlock.TrySetResult(true);
         }
 
-        var replied = await boundary.WaitAsync(Timeout);
+        var replied = await boundary.WaitAsync(Timeout, TestContext.Current.CancellationToken);
         Assert.Null(replied.Failure);
         Assert.NotNull(replied.Revision);
     }
@@ -332,7 +332,7 @@ public sealed class DatastoreInterleavedReadTests
         }
 
         Gate.ThrowOnceOnShardWrite = true;
-        var boundary = await grain.Commit(TouchCommit("k63", "u63", head)).WaitAsync(Timeout);
+        var boundary = await grain.Commit(TouchCommit("k63", "u63", head)).WaitAsync(Timeout, TestContext.Current.CancellationToken);
         Assert.Null(boundary.Failure);
         Assert.NotNull(boundary.Revision);
         Assert.False(Gate.ThrowOnceOnShardWrite); // the fault really fired
@@ -349,7 +349,7 @@ public sealed class DatastoreInterleavedReadTests
         // A later flush replays the whole tail; then recovery reads every key back from projections.
         await grain.FlushProjection();
         var management = scope.Cluster.GrainFactory.GetGrain<IManagementGrain>(0);
-        await management.ForceActivationCollection(TimeSpan.Zero);
+        await management.ForceActivationCollection(TimeSpan.Zero, TestContext.Current.CancellationToken);
 
         var headAfter = await grain.GetHead();
         Assert.Equal(boundary.Revision, headAfter.Head);
@@ -374,16 +374,16 @@ public sealed class DatastoreInterleavedReadTests
         var grain = Grain(scope.Cluster);
         var head = (await grain.GetHead()).Head;
 
-        using var cts = new CancellationTokenSource();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var hammer = Task.Run(async () =>
         {
             while (!cts.IsCancellationRequested)
                 await grain.GetHead();
-        });
+        }, TestContext.Current.CancellationToken);
 
         var t1 = grain.Commit(TouchCommit("a", "alice", head));
         var t2 = grain.Commit(TouchCommit("b", "bob", head));
-        var results = await Task.WhenAll(t1, t2).WaitAsync(Timeout);
+        var results = await Task.WhenAll(t1, t2).WaitAsync(Timeout, TestContext.Current.CancellationToken);
 
         await cts.CancelAsync();
         await hammer;
@@ -414,13 +414,13 @@ public sealed class DatastoreInterleavedReadTests
         Task<CommitReply>[] batched;
         try
         {
-            await Gate.HeadWriteParked.Task.WaitAsync(Timeout);
+            await Gate.HeadWriteParked.Task.WaitAsync(Timeout, TestContext.Current.CancellationToken);
             Gate.HeadWriteParked = null;
             batched = Enumerable.Range(0, 5)
                 .Select(i => grain.Commit(UpdateCommit(RelationshipUpdateOpWire.Touch, $"b{i}", "bob")))
                 .ToArray();
             // Let every batched call reach the activation before the parked write resumes.
-            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -428,8 +428,8 @@ public sealed class DatastoreInterleavedReadTests
             Gate.HeadWriteBlock = null;
         }
 
-        var firstReply = await first.WaitAsync(Timeout);
-        var replies = await Task.WhenAll(batched).WaitAsync(Timeout);
+        var firstReply = await first.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        var replies = await Task.WhenAll(batched).WaitAsync(Timeout, TestContext.Current.CancellationToken);
 
         Assert.Null(firstReply.Failure);
         Assert.All(replies, r => Assert.Null(r.Failure));
@@ -469,7 +469,7 @@ public sealed class DatastoreInterleavedReadTests
         Task<CommitReply>[] batched;
         try
         {
-            await Gate.HeadWriteParked.Task.WaitAsync(Timeout);
+            await Gate.HeadWriteParked.Task.WaitAsync(Timeout, TestContext.Current.CancellationToken);
             Gate.HeadWriteParked = null;
             batched =
             [
@@ -478,7 +478,7 @@ public sealed class DatastoreInterleavedReadTests
                 grain.Commit(UpdateCommit(RelationshipUpdateOpWire.Create, "taken", "zoe") with { TransactionMetadata = Metadata("rejected") }),
                 grain.Commit(UpdateCommit(RelationshipUpdateOpWire.Touch, "b3", "bob") with { TransactionMetadata = Metadata("b3") }),
             ];
-            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -486,8 +486,8 @@ public sealed class DatastoreInterleavedReadTests
             Gate.HeadWriteBlock = null;
         }
 
-        var firstReply = await first.WaitAsync(Timeout);
-        var replies = await Task.WhenAll(batched).WaitAsync(Timeout);
+        var firstReply = await first.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        var replies = await Task.WhenAll(batched).WaitAsync(Timeout, TestContext.Current.CancellationToken);
         Assert.Equal(writesBefore + 2, Gate.DatastoreWrites); // the four shared one write
         Assert.Equal(CommitFailureKind.CreateAlreadyExists, replies[2].Failure!.Kind);
 
@@ -515,14 +515,14 @@ public sealed class DatastoreInterleavedReadTests
         Task<CommitReply>[] creates;
         try
         {
-            await Gate.HeadWriteParked.Task.WaitAsync(Timeout);
+            await Gate.HeadWriteParked.Task.WaitAsync(Timeout, TestContext.Current.CancellationToken);
             Gate.HeadWriteParked = null;
             creates = new[]
             {
                 grain.Commit(UpdateCommit(RelationshipUpdateOpWire.Create, "x", "carol")),
                 grain.Commit(UpdateCommit(RelationshipUpdateOpWire.Create, "x", "carol")),
             };
-            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -530,8 +530,8 @@ public sealed class DatastoreInterleavedReadTests
             Gate.HeadWriteBlock = null;
         }
 
-        await first.WaitAsync(Timeout);
-        var replies = await Task.WhenAll(creates).WaitAsync(Timeout);
+        await first.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        var replies = await Task.WhenAll(creates).WaitAsync(Timeout, TestContext.Current.CancellationToken);
         Assert.Single(replies, r => r.Revision is not null);
         Assert.Single(replies, r => r.Failure is { Kind: CommitFailureKind.CreateAlreadyExists });
     }
@@ -555,12 +555,12 @@ public sealed class DatastoreInterleavedReadTests
         Task<CommitReply> after;
         try
         {
-            await Gate.HeadWriteParked.Task.WaitAsync(Timeout);
+            await Gate.HeadWriteParked.Task.WaitAsync(Timeout, TestContext.Current.CancellationToken);
             Gate.HeadWriteParked = null;
             gc = grain.RunGc();
-            await Task.Delay(TimeSpan.FromMilliseconds(200));
+            await Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken);
             after = grain.Commit(UpdateCommit(RelationshipUpdateOpWire.Touch, "after", "bob"));
-            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -568,9 +568,9 @@ public sealed class DatastoreInterleavedReadTests
             Gate.HeadWriteBlock = null;
         }
 
-        await first.WaitAsync(Timeout);
-        Assert.NotNull(await gc.WaitAsync(Timeout));
-        Assert.Null((await after.WaitAsync(Timeout)).Failure);
+        await first.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        Assert.NotNull(await gc.WaitAsync(Timeout, TestContext.Current.CancellationToken));
+        Assert.Null((await after.WaitAsync(Timeout, TestContext.Current.CancellationToken)).Failure);
 
         var segment = await grain.ReadFrom(oldHead, -1);
         Assert.Collection(
@@ -600,13 +600,13 @@ public sealed class DatastoreInterleavedReadTests
         Task<long?> gc;
         try
         {
-            await Gate.HeadWriteParked.Task.WaitAsync(Timeout);
+            await Gate.HeadWriteParked.Task.WaitAsync(Timeout, TestContext.Current.CancellationToken);
             Gate.HeadWriteParked = null;
             gc = grain.RunGc();
-            await Task.Delay(TimeSpan.FromMilliseconds(200));
+            await Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken);
 
             var subscribe = grain.SubscribeWatch(watcher);
-            var winner = await Task.WhenAny(subscribe, Task.Delay(Timeout));
+            var winner = await Task.WhenAny(subscribe, Task.Delay(Timeout, cancellationToken: TestContext.Current.CancellationToken));
             Assert.True(
                 ReferenceEquals(winner, subscribe),
                 "SubscribeWatch did not complete while a GC round waited behind a parked write.");
@@ -617,8 +617,8 @@ public sealed class DatastoreInterleavedReadTests
             Gate.HeadWriteBlock = null;
         }
 
-        await first.WaitAsync(Timeout);
-        await gc.WaitAsync(Timeout);
+        await first.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        await gc.WaitAsync(Timeout, TestContext.Current.CancellationToken);
     }
 
     private sealed class NullWatcher : IDatastoreWatcher

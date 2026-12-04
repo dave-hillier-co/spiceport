@@ -43,20 +43,20 @@ public class CancellationAndImmutabilityTests
                     new ObjectAndRelation("group", "loop", "parent"),
                     new ObjectAndRelation("group", "loop", CoreConstants.Ellipsis)),
                 UpdateOperation.Create),
-        ]));
-        var head = await cluster.Datastore.HeadRevision();
+        ]), cancellationToken: TestContext.Current.CancellationToken);
+        var head = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         var dispatcher = cluster.Services.GetRequiredService<IDispatcher>();
         var request = new DispatchCheckRequest(
             new ObjectAndRelation("group", "loop", "member"),
             new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis),
             new ResolverMeta(head.Revision, 100_000, ImmutableHashSet<VisitKey>.Empty));
 
-        using var cancellation = new CancellationTokenSource();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var dispatch = dispatcher.DispatchCheck(request, cancellation.Token);
         cancellation.Cancel();
 
         var error = await Assert.ThrowsAsync<DispatchFailedException>(
-            () => dispatch.WaitAsync(TimeSpan.FromSeconds(10)));
+            () => dispatch.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         Assert.Equal(DispatchErrorCode.Cancelled, error.Code);
     }
 
@@ -64,7 +64,7 @@ public class CancellationAndImmutabilityTests
     public async Task Check_grain_honours_a_cancellation_token_received_across_the_grain_boundary()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        var head = await cluster.Datastore.HeadRevision();
+        var head = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         var schemaHash = cluster.SchemaProvider.Current.SchemaHash;
         var key = GrainKey.Build(
             new ObjectAndRelation("document", "readme", "view"),
@@ -73,7 +73,7 @@ public class CancellationAndImmutabilityTests
             schemaHash);
         var grain = cluster.GrainFactory.GetGrain<ICheckGrain>(key);
 
-        using var cancellation = new CancellationTokenSource();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         cancellation.Cancel();
 
         SetDispatchContext(50);

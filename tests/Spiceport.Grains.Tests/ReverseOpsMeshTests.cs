@@ -26,7 +26,7 @@ public class ReverseOpsMeshTests
         }
         """;
 
-    private static async Task SeedAsync(IDatastore datastore, params (string res, string rel, string subj)[] tuples)
+    private static async Task SeedAsync(CancellationToken cancellationToken, IDatastore datastore, params (string res, string rel, string subj)[] tuples)
     {
         var updates = tuples
             .Select(t => new RelationshipUpdate(
@@ -35,13 +35,13 @@ public class ReverseOpsMeshTests
                     new ObjectAndRelation("user", t.subj, CoreConstants.Ellipsis)),
                 UpdateOperation.Touch))
             .ToList();
-        await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates));
+        await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates), cancellationToken: cancellationToken);
     }
 
-    private static async Task<List<T>> Collect<T>(IAsyncEnumerable<T> stream)
+    private static async Task<List<T>> Collect<T>(CancellationToken cancellationToken, IAsyncEnumerable<T> stream)
     {
         var list = new List<T>();
-        await foreach (var item in stream)
+        await foreach (var item in stream.WithCancellation(cancellationToken))
             list.Add(item);
         return list;
     }
@@ -62,7 +62,7 @@ public class ReverseOpsMeshTests
     public async Task ExpandPermissionTree_Union_Returns_SetOp_With_Both_Operands()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(SchemaText);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"), ("readme", "editor", "bob"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"), ("readme", "editor", "bob"));
 
         var reply = await cluster.ReverseOps.ExpandPermissionTree(
             new ExpandTreeArgs("document", "readme", "view", ExpandModeWire.Shallow));
@@ -86,11 +86,11 @@ public class ReverseOpsMeshTests
     public async Task LookupSubjects_Returns_All_Holders_Of_Permission()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(SchemaText);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"), ("readme", "editor", "bob"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"), ("readme", "editor", "bob"));
 
-        var items = await Collect(cluster.ReverseOps.StreamLookupSubjects(new LookupSubjectsArgs(
+        var items = await Collect(TestContext.Current.CancellationToken, cluster.ReverseOps.StreamLookupSubjects(new LookupSubjectsArgs(
             "document", "readme", "view", "user", CoreConstants.Ellipsis,
-            Context: null, Limit: null, Cursor: null)));
+            Context: null, Limit: null, Cursor: null), cancellationToken: TestContext.Current.CancellationToken));
 
         var ids = items.Select(s => s.Subject.SubjectId).ToHashSet();
         Assert.Equal(new HashSet<string> { "alice", "bob" }, ids);
@@ -101,7 +101,7 @@ public class ReverseOpsMeshTests
     public async Task LookupSubjects_Honors_Limit_And_Resumes_Via_Cursor()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(SchemaText);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("readme", "viewer", "alice"),
             ("readme", "viewer", "bob"),
             ("readme", "viewer", "carol"));
@@ -109,13 +109,13 @@ public class ReverseOpsMeshTests
         // Take 2 from a fresh stream, then resume from the 2nd item's cursor on a FRESH grain activation.
         var page1 = await TakeN(cluster.ReverseOps.StreamLookupSubjects(new LookupSubjectsArgs(
             "document", "readme", "view", "user", CoreConstants.Ellipsis,
-            Context: null, Limit: 2, Cursor: null)), 2);
+            Context: null, Limit: 2, Cursor: null), cancellationToken: TestContext.Current.CancellationToken), 2);
         Assert.Equal(2, page1.Count);
         Assert.False(string.IsNullOrEmpty(page1[^1].ResumeCursor));
 
-        var page2 = await Collect(cluster.ReverseOps.StreamLookupSubjects(new LookupSubjectsArgs(
+        var page2 = await Collect(TestContext.Current.CancellationToken, cluster.ReverseOps.StreamLookupSubjects(new LookupSubjectsArgs(
             "document", "readme", "view", "user", CoreConstants.Ellipsis,
-            Context: null, Limit: 2, Cursor: page1[^1].ResumeCursor)));
+            Context: null, Limit: 2, Cursor: page1[^1].ResumeCursor), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Single(page2);
 
         var all = page1.Concat(page2).Select(s => s.Subject.SubjectId).ToHashSet();
@@ -132,21 +132,21 @@ public class ReverseOpsMeshTests
         // SAME opaque ReverseOpsCursorCodec.EncodeSubjectId(lastSubjectId) shape (a plain last-subject-id
         // token, unaffected by which frontier source produced the item).
         await using var cluster = await MeshTestCluster.CreateAsync(SchemaText);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("readme", "viewer", "alice"),
             ("readme", "viewer", "bob"),
             ("readme", "viewer", "carol"),
             ("readme", "viewer", "dave"),
             ("readme", "viewer", "erin"));
 
-        var unlimited = await Collect(cluster.ReverseOps.StreamLookupSubjects(new LookupSubjectsArgs(
+        var unlimited = await Collect(TestContext.Current.CancellationToken, cluster.ReverseOps.StreamLookupSubjects(new LookupSubjectsArgs(
             "document", "readme", "view", "user", CoreConstants.Ellipsis,
-            Context: null, Limit: null, Cursor: null)));
+            Context: null, Limit: null, Cursor: null), cancellationToken: TestContext.Current.CancellationToken));
         var unlimitedIds = unlimited.Select(s => s.Subject.SubjectId).ToList();
 
         var page1 = await TakeN(cluster.ReverseOps.StreamLookupSubjects(new LookupSubjectsArgs(
             "document", "readme", "view", "user", CoreConstants.Ellipsis,
-            Context: null, Limit: 2, Cursor: null)), 2);
+            Context: null, Limit: 2, Cursor: null), cancellationToken: TestContext.Current.CancellationToken), 2);
         Assert.Equal(2, page1.Count);
         var resumeToken = page1[^1].ResumeCursor;
         Assert.False(string.IsNullOrEmpty(resumeToken));
@@ -155,9 +155,9 @@ public class ReverseOpsMeshTests
         Assert.Equal(
             ReverseOpsCursorCodec.EncodeSubjectId(page1[^1].Subject.SubjectId), resumeToken);
 
-        var page2 = await Collect(cluster.ReverseOps.StreamLookupSubjects(new LookupSubjectsArgs(
+        var page2 = await Collect(TestContext.Current.CancellationToken, cluster.ReverseOps.StreamLookupSubjects(new LookupSubjectsArgs(
             "document", "readme", "view", "user", CoreConstants.Ellipsis,
-            Context: null, Limit: null, Cursor: resumeToken)));
+            Context: null, Limit: null, Cursor: resumeToken), cancellationToken: TestContext.Current.CancellationToken));
 
         var resumedIds = page1.Concat(page2).Select(s => s.Subject.SubjectId).ToList();
 
@@ -171,14 +171,14 @@ public class ReverseOpsMeshTests
     public async Task LookupResources_Returns_All_Reachable_Resources()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(SchemaText);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("readme", "viewer", "alice"),
             ("design", "editor", "alice"),
             ("secret", "viewer", "bob"));
 
-        var items = await Collect(cluster.ReverseOps.StreamLookupResources(new LookupResourcesArgs(
+        var items = await Collect(TestContext.Current.CancellationToken, cluster.ReverseOps.StreamLookupResources(new LookupResourcesArgs(
             "document", "view", "user", "alice", CoreConstants.Ellipsis,
-            Context: null, Limit: null, Cursor: null)));
+            Context: null, Limit: null, Cursor: null), cancellationToken: TestContext.Current.CancellationToken));
 
         var ids = items.Select(r => r.ResourceId).ToHashSet();
         Assert.Equal(new HashSet<string> { "readme", "design" }, ids);
@@ -189,7 +189,7 @@ public class ReverseOpsMeshTests
     public async Task LookupResources_Honors_Limit_And_Resumes_Via_Cursor()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(SchemaText);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("d1", "viewer", "alice"),
             ("d2", "viewer", "alice"),
             ("d3", "viewer", "alice"));
@@ -197,13 +197,13 @@ public class ReverseOpsMeshTests
         // Take 2 from a fresh stream (a limited walk emits a per-item cursor), then resume on a FRESH grain.
         var page1 = await TakeN(cluster.ReverseOps.StreamLookupResources(new LookupResourcesArgs(
             "document", "view", "user", "alice", CoreConstants.Ellipsis,
-            Context: null, Limit: 2, Cursor: null)), 2);
+            Context: null, Limit: 2, Cursor: null), cancellationToken: TestContext.Current.CancellationToken), 2);
         Assert.Equal(2, page1.Count);
         Assert.False(string.IsNullOrEmpty(page1[^1].AfterResultCursor));
 
-        var page2 = await Collect(cluster.ReverseOps.StreamLookupResources(new LookupResourcesArgs(
+        var page2 = await Collect(TestContext.Current.CancellationToken, cluster.ReverseOps.StreamLookupResources(new LookupResourcesArgs(
             "document", "view", "user", "alice", CoreConstants.Ellipsis,
-            Context: null, Limit: 2, Cursor: page1[^1].AfterResultCursor)));
+            Context: null, Limit: 2, Cursor: page1[^1].AfterResultCursor), cancellationToken: TestContext.Current.CancellationToken));
 
         var all = page1.Concat(page2).Select(r => r.ResourceId).ToHashSet();
         Assert.Equal(new HashSet<string> { "d1", "d2", "d3" }, all);
@@ -239,10 +239,10 @@ public class ReverseOpsMeshTests
             Viewer("doc_z", new ObjectAndRelation("group", "g3a", "member")),
             Viewer("doc_b", new ObjectAndRelation("group", "g3b", "member")),
             Viewer("doc_m", new ObjectAndRelation("group", "g3b", "member")),
-        ]));
-        var unpaged = await Collect(cluster.ReverseOps.StreamLookupResources(new LookupResourcesArgs(
+        ]), cancellationToken: TestContext.Current.CancellationToken);
+        var unpaged = await Collect(TestContext.Current.CancellationToken, cluster.ReverseOps.StreamLookupResources(new LookupResourcesArgs(
             "document", "view", "user", "alice", CoreConstants.Ellipsis,
-            Context: null, Limit: null, Cursor: null)));
+            Context: null, Limit: null, Cursor: null), cancellationToken: TestContext.Current.CancellationToken));
         var expected = unpaged.Select(r => r.ResourceId)
             .OrderBy(x => x, StringComparer.Ordinal).ToArray();
         Assert.Equal(["doc_a", "doc_b", "doc_m", "doc_z"], expected);
@@ -255,7 +255,7 @@ public class ReverseOpsMeshTests
         {
             var page = await TakeN(cluster.ReverseOps.StreamLookupResources(new LookupResourcesArgs(
                 "document", "view", "user", "alice", CoreConstants.Ellipsis,
-                Context: null, Limit: 1, Cursor: cursor)), 1);
+                Context: null, Limit: 1, Cursor: cursor), cancellationToken: TestContext.Current.CancellationToken), 1);
             if (page.Count == 0)
                 break;
             paged.Add(page[0].ResourceId);
@@ -271,16 +271,16 @@ public class ReverseOpsMeshTests
     public async Task StreamLookupResources_PreCancelledToken_Throws_Without_Hanging()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(SchemaText);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("d1", "viewer", "alice"), ("d2", "viewer", "alice"), ("d3", "viewer", "alice"));
 
-        using var cts = new CancellationTokenSource();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         cts.Cancel();
 
         // A pre-cancelled token must surface as OperationCanceledException promptly (bounded so a regression
         // that ignored the token would fail the test rather than hang CI).
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => Drain(cts.Token).WaitAsync(TimeSpan.FromSeconds(10)));
+            () => Drain(cts.Token).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
         async Task Drain(CancellationToken ct)
         {
@@ -299,13 +299,13 @@ public class ReverseOpsMeshTests
         var tuples = Enumerable.Range(0, 50)
             .Select(i => ($"d{i:D3}", "viewer", "alice"))
             .ToArray();
-        await SeedAsync(cluster.Datastore, tuples);
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, tuples);
 
-        using var cts = new CancellationTokenSource();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var seen = 0;
 
         // Cancelling after the first item must stop the enumeration without hanging (bounded outer wait).
-        await Run().WaitAsync(TimeSpan.FromSeconds(10));
+        await Run().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.True(seen >= 1);
 
         async Task Run()
@@ -343,22 +343,21 @@ public class ReverseOpsMeshTests
             Member("g2", new ObjectAndRelation("group", "g1", "member")),
             Viewer("doc_a", new ObjectAndRelation("group", "g2", "member")),
             Viewer("doc_b", new ObjectAndRelation("group", "g1", "member")),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         var streamed = new SortedSet<string>(StringComparer.Ordinal);
         await foreach (var r in cluster.ReverseOps.StreamLookupResources(new LookupResourcesArgs(
             "document", "view", "user", "alice", CoreConstants.Ellipsis,
-            Context: null, Limit: null, Cursor: null)))
+            Context: null, Limit: null, Cursor: null), TestContext.Current.CancellationToken))
             streamed.Add(r.ResourceId);
 
         // Engine baseline over the same snapshot the mesh pinned.
         var schema = cluster.Services.GetRequiredService<ISchemaProvider>().Current;
-        var rev = await cluster.Datastore.OptimizedRevision();
+        var rev = await cluster.Datastore.OptimizedRevision(TestContext.Current.CancellationToken);
         var reader = cluster.Datastore.SnapshotReader(rev.Revision);
         var engine = new LookupResourcesEngine(schema.Namespaces, schema.Caveats);
         var baseline = new SortedSet<string>(StringComparer.Ordinal);
-        await foreach (var f in engine.LookupResources(
-            reader, "user", "alice", CoreConstants.Ellipsis, "document", "view", coveredCandidateIds: null))
+        await foreach (var f in engine.LookupResources(reader, "user", "alice", CoreConstants.Ellipsis, "document", "view", coveredCandidateIds: null, cancellationToken: TestContext.Current.CancellationToken))
             baseline.Add(f.ResourceId);
 
         Assert.NotEmpty(streamed);

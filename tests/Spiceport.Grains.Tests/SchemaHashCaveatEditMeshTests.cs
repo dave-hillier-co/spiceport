@@ -49,7 +49,7 @@ public class SchemaHashCaveatEditMeshTests
                     new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis),
                     new ContextualizedCaveat("over", new Dictionary<string, object?>())),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
         var before = await cluster.WriteSchema(SchemaWithThreshold(1));
 
         // Warm the resolver under the original caveat body (x > 1).

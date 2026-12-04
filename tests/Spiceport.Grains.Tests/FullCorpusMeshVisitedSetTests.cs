@@ -42,17 +42,12 @@ public class FullCorpusMeshVisitedSetTests
         // the cycle guard crosses every grain boundary as the visited set.
         await using var cluster = await MeshTestCluster.CreateMultiSiloAsync(file.SchemaText, siloCount: 3);
 
-        await SeedRelationships(cluster.Datastore, file.Relationships);
+        await SeedRelationships(TestContext.Current.CancellationToken, cluster.Datastore, file.Relationships);
 
         var failures = new List<string>();
         foreach (var assertion in file.Assertions)
         {
-            var result = await cluster.Checker.Check(
-                assertion.Resource.ObjectType,
-                assertion.Resource.ObjectId,
-                assertion.Resource.Relation,
-                assertion.Subject,
-                assertion.CaveatContext);
+            var result = await cluster.Checker.Check(assertion.Resource.ObjectType, assertion.Resource.ObjectId, assertion.Resource.Relation, assertion.Subject, assertion.CaveatContext, ct: TestContext.Current.CancellationToken);
 
             var expected = assertion.ExpectedMembership;
             if (result.Verdict != expected)
@@ -64,11 +59,11 @@ public class FullCorpusMeshVisitedSetTests
             $"{fileName} (full corpus, 3-silo mesh, visited set): {failures.Count}/{file.Assertions.Count} assertion(s) failed:\n{string.Join('\n', failures)}");
     }
 
-    private static async Task SeedRelationships(IDatastore datastore, ImmutableList<Relationship> relationships)
+    private static async Task SeedRelationships(CancellationToken cancellationToken, IDatastore datastore, ImmutableList<Relationship> relationships)
     {
         if (relationships.Count == 0)
             return;
         var updates = relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList();
-        await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates));
+        await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates), cancellationToken: cancellationToken);
     }
 }

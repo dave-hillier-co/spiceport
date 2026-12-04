@@ -38,10 +38,11 @@ public class Stage3WatchOverLogTests
 
         // A schema-only commit: rewrite the unified schema, touching no relationships.
         await ds.ReadWriteTx(tx => tx.WriteStoredSchema(
-            Encoding.UTF8.GetBytes(Schema + "\ndefinition folder {}")));
+            Encoding.UTF8.GetBytes(Schema + "\ndefinition folder {}")), cancellationToken: TestContext.Current.CancellationToken);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var changes = await Collect(
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(20));
+        var changes = await Collect(TestContext.Current.CancellationToken,
             ds.Watch(preWrite, new WatchOptions(WatchContent.All | WatchContent.Checkpoints), cts.Token),
             count: 2, cts);
 
@@ -69,7 +70,8 @@ public class Stage3WatchOverLogTests
 
         var head = (await ds.HeadRevision(CancellationToken.None)).Revision;
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(20));
         var first = new TaskCompletionSource<RevisionChange>(TaskCreationOptions.RunContinuationsAsynchronously);
         var consume = Task.Run(async () =>
         {
@@ -78,7 +80,7 @@ public class Stage3WatchOverLogTests
                 first.TrySetResult(change);
                 break;
             }
-        });
+        }, TestContext.Current.CancellationToken);
 
         // Give the stream a moment to start tailing, then commit and time the observation.
         await Task.Delay(100, cts.Token);
@@ -89,7 +91,7 @@ public class Stage3WatchOverLogTests
                 Relationship.Create(new ObjectAndRelation("document", "doc1", "viewer"),
                     new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis)),
                 UpdateOperation.Create),
-        }));
+        }), cancellationToken: TestContext.Current.CancellationToken);
 
         var observed = await first.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
         sw.Stop();
@@ -116,15 +118,15 @@ public class Stage3WatchOverLogTests
 
         // Exercise the hub: park a Watch stream so the hub's signal path (observer subscription +
         // heartbeat, lazily started by the stream's EnsureStarted) is genuinely live.
-        var head = (await cluster.Datastore.HeadRevision()).Revision;
-        using var watchCts = new CancellationTokenSource();
+        var head = (await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken)).Revision;
+        using var watchCts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var watchTask = Task.Run(async () =>
         {
             await foreach (var _ in cluster.Datastore.Watch(head, new WatchOptions(WatchContent.Relationships), watchCts.Token))
             {
             }
-        });
-        await Task.Delay(250);
+        }, TestContext.Current.CancellationToken);
+        await Task.Delay(250, TestContext.Current.CancellationToken);
 
         // Drain the consumer while the cluster is still alive (a background task left running past cluster
         // disposal would leak into and perturb later tests). The hub's observer subscription on the
@@ -134,18 +136,18 @@ public class Stage3WatchOverLogTests
         try { await watchTask; } catch (OperationCanceledException) { }
 
         var disposeTask = cluster.DisposeAsync().AsTask();
-        var completed = await Task.WhenAny(disposeTask, Task.Delay(TimeSpan.FromSeconds(30)));
+        var completed = await Task.WhenAny(disposeTask, Task.Delay(TimeSpan.FromSeconds(30), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Same(disposeTask, completed);
         await disposeTask; // rethrows if disposal itself faulted
     }
 
-    private static async Task<List<RevisionChange>> Collect(
+    private static async Task<List<RevisionChange>> Collect(CancellationToken cancellationToken,
         IAsyncEnumerable<RevisionChange> stream, int count, CancellationTokenSource cts)
     {
         var list = new List<RevisionChange>();
         try
         {
-            await foreach (var change in stream)
+            await foreach (var change in stream.WithCancellation(cancellationToken))
             {
                 list.Add(change);
                 if (list.Count >= count)

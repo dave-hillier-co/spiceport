@@ -58,7 +58,7 @@ public class WalkEquivalencePropertyTests
 
         var store = new ReferenceDatastore();
         var rev = await store.ReadWriteTx(tx => tx.WriteRelationships(
-            world.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()));
+            world.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()), cancellationToken: TestContext.Current.CancellationToken);
         var reader = store.SnapshotReader(rev);
 
         foreach (var (resourceType, permission) in SubjectTargets)
@@ -87,7 +87,7 @@ public class WalkEquivalencePropertyTests
         string subjectType, string subjectId, string subjectRelation, string resourceType, string permission,
         int seed)
     {
-        var live = await Collect(engine.LookupResources(
+        var live = await Collect(TestContext.Current.CancellationToken, engine.LookupResources(
             reader, subjectType, subjectId, subjectRelation, resourceType, permission, coveredCandidateIds: null));
 
         IReadOnlyList<string>? candidates = null;
@@ -103,7 +103,7 @@ public class WalkEquivalencePropertyTests
             candidates = MembershipWalk.ToCoveredCandidates(nodes, yields, resourceType, subjectType, subjectId);
         }
 
-        var walked = await Collect(engine.LookupResources(
+        var walked = await Collect(TestContext.Current.CancellationToken, engine.LookupResources(
             reader, subjectType, subjectId, subjectRelation, resourceType, permission, candidates));
 
         // Compare as a SET, not a list: the live (uncandidated) traversal deliberately emits one result
@@ -151,22 +151,21 @@ public class WalkEquivalencePropertyTests
 
         var store = new ReferenceDatastore();
         var rev = await store.ReadWriteTx(tx => tx.WriteRelationships(
-            cycle.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()));
+            cycle.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()), cancellationToken: TestContext.Current.CancellationToken);
         var reader = store.SnapshotReader(rev);
 
-        var walkTask = MembershipWalk.LocalClosure(
-            reader, coverage, new MembershipWalk.SubjectKey("group", g0, "member"));
-        var completed = await Task.WhenAny(walkTask, Task.Delay(TimeSpan.FromSeconds(5)));
+        var walkTask = MembershipWalk.LocalClosure(reader, coverage, new MembershipWalk.SubjectKey("group", g0, "member"), TestContext.Current.CancellationToken);
+        var completed = await Task.WhenAny(walkTask, Task.Delay(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken));
         Assert.True(completed == walkTask,
             $"seed={seed}: membership walk did not terminate within 5s on a genuine cycle between " +
             $"group:{g0}#member and group:{g1}#member");
         await walkTask; // Propagate any exception -- that would itself be a gate failure.
     }
 
-    private static async Task<List<(string Id, Membership M)>> Collect(IAsyncEnumerable<FoundResource> e)
+    private static async Task<List<(string Id, Membership M)>> Collect(CancellationToken cancellationToken, IAsyncEnumerable<FoundResource> e)
     {
         var list = new List<(string, Membership)>();
-        await foreach (var f in e)
+        await foreach (var f in e.WithCancellation(cancellationToken))
             list.Add((f.ResourceId, f.Membership));
         list.Sort((a, b) => string.CompareOrdinal(a.Item1, b.Item1));
         return list;

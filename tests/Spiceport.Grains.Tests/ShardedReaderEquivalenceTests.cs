@@ -57,9 +57,9 @@ public class ShardedReaderEquivalenceTests
         Assert.True(file.Relationships.Count > 0, $"{fileName}: gate needs a non-empty relationships block");
 
         await using var cluster = await MeshTestCluster.CreateAsync(file.SchemaText);
-        await Seed(cluster.Datastore, file.Relationships);
+        await Seed(TestContext.Current.CancellationToken, cluster.Datastore, file.Relationships);
 
-        var head = await cluster.Datastore.HeadRevision();
+        var head = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         IGraphReader sequencer = cluster.Datastore.SnapshotReader(head.Revision);
         IGraphReader sharded = new ShardedGraphReader(cluster.GrainFactory, Nanos(head.Revision));
 
@@ -88,8 +88,8 @@ public class ShardedReaderEquivalenceTests
                     OptionalResourceRelation = relation,
                 };
                 CompareSorted(
-                    await Collect(sequencer.QueryRelationships(filter)),
-                    await Collect(sharded.QueryRelationships(filter)),
+                    await Collect(TestContext.Current.CancellationToken, sequencer.QueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken)),
+                    await Collect(TestContext.Current.CancellationToken, sharded.QueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken)),
                     $"forward {type}:{id}#{relation ?? "<any>"}",
                     failures);
             }
@@ -104,8 +104,8 @@ public class ShardedReaderEquivalenceTests
         {
             var filter = new SubjectsFilter(type, OptionalSubjectIds: [id]);
             CompareSorted(
-                await Collect(sequencer.ReverseQueryRelationships(filter)),
-                await Collect(sharded.ReverseQueryRelationships(filter)),
+                await Collect(TestContext.Current.CancellationToken, sequencer.ReverseQueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken)),
+                await Collect(TestContext.Current.CancellationToken, sharded.ReverseQueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken)),
                 $"reverse {type}:{id}",
                 failures);
         }
@@ -118,8 +118,8 @@ public class ShardedReaderEquivalenceTests
             var filter = new SubjectsFilter(type, OptionalSubjectIds: [id]);
             var sorted = new ReverseQueryOptions(ReverseQuerySort.BySubject);
 
-            var expectedRows = await Materialize(sequencer.ReverseQueryRelationships(filter, sorted));
-            var actualRows = await Materialize(sharded.ReverseQueryRelationships(filter, sorted));
+            var expectedRows = await Materialize(sequencer.ReverseQueryRelationships(filter, sorted, cancellationToken: TestContext.Current.CancellationToken));
+            var actualRows = await Materialize(sharded.ReverseQueryRelationships(filter, sorted, cancellationToken: TestContext.Current.CancellationToken));
             CompareOrdered(
                 expectedRows.Select(Canonical).ToList(),
                 actualRows.Select(Canonical).ToList(),
@@ -132,8 +132,8 @@ public class ShardedReaderEquivalenceTests
             var resume = new ReverseQueryOptions(
                 ReverseQuerySort.BySubject, After: expectedRows[expectedRows.Count / 2].Reference);
             CompareOrdered(
-                (await Materialize(sequencer.ReverseQueryRelationships(filter, resume))).Select(Canonical).ToList(),
-                (await Materialize(sharded.ReverseQueryRelationships(filter, resume))).Select(Canonical).ToList(),
+                (await Materialize(sequencer.ReverseQueryRelationships(filter, resume, cancellationToken: TestContext.Current.CancellationToken))).Select(Canonical).ToList(),
+                (await Materialize(sharded.ReverseQueryRelationships(filter, resume, cancellationToken: TestContext.Current.CancellationToken))).Select(Canonical).ToList(),
                 $"keyset-resumed reverse {type}:{id}",
                 failures);
 
@@ -155,10 +155,10 @@ public class ShardedReaderEquivalenceTests
 
                 var syntheticResume = new ReverseQueryOptions(ReverseQuerySort.BySubject, After: synthetic);
                 var sequencerRemainder =
-                    (await Materialize(sequencer.ReverseQueryRelationships(filter, syntheticResume))).Select(Canonical).ToList();
+                    (await Materialize(sequencer.ReverseQueryRelationships(filter, syntheticResume, cancellationToken: TestContext.Current.CancellationToken))).Select(Canonical).ToList();
                 CompareOrdered(
                     sequencerRemainder,
-                    (await Materialize(sharded.ReverseQueryRelationships(filter, syntheticResume))).Select(Canonical).ToList(),
+                    (await Materialize(sharded.ReverseQueryRelationships(filter, syntheticResume, cancellationToken: TestContext.Current.CancellationToken))).Select(Canonical).ToList(),
                     $"synthetic keyset-resumed reverse {type}:{id}",
                     failures);
                 // Pin what the resume means, not just that the readers agree: everything after row 0.
@@ -181,13 +181,13 @@ public class ShardedReaderEquivalenceTests
             OptionalResourceType = resources[0].ObjectType,
             OptionalResourceIds = ["spiceport-never-written"],
         };
-        Assert.Empty(await Collect(sequencer.QueryRelationships(absentForward)));
-        Assert.Empty(await Collect(sharded.QueryRelationships(absentForward)));
+        Assert.Empty(await Collect(TestContext.Current.CancellationToken, sequencer.QueryRelationships(absentForward, cancellationToken: TestContext.Current.CancellationToken)));
+        Assert.Empty(await Collect(TestContext.Current.CancellationToken, sharded.QueryRelationships(absentForward, cancellationToken: TestContext.Current.CancellationToken)));
 
         var absentReverse = new SubjectsFilter(
             subjects[0].ObjectType, OptionalSubjectIds: ["spiceport-never-written"]);
-        Assert.Empty(await Collect(sequencer.ReverseQueryRelationships(absentReverse)));
-        Assert.Empty(await Collect(sharded.ReverseQueryRelationships(absentReverse)));
+        Assert.Empty(await Collect(TestContext.Current.CancellationToken, sequencer.ReverseQueryRelationships(absentReverse, cancellationToken: TestContext.Current.CancellationToken)));
+        Assert.Empty(await Collect(TestContext.Current.CancellationToken, sharded.ReverseQueryRelationships(absentReverse, cancellationToken: TestContext.Current.CancellationToken)));
 
         // (e) Shape guards: scan-shaped filters must be REJECTED by the sharded reader — silently
         // serving a partial answer for a scan is the failure mode the narrow seam exists to prevent.
@@ -197,11 +197,11 @@ public class ShardedReaderEquivalenceTests
                 OptionalResourceType = resources[0].ObjectType,
                 OptionalResourceIds = [resources[0].ObjectId],
                 OptionalResourceIdPrefix = "p",
-            })));
+            }, cancellationToken: TestContext.Current.CancellationToken)));
         await Assert.ThrowsAsync<NotSupportedException>(() => Drain(sharded.QueryRelationships(
-            new RelationshipsFilter { OptionalResourceType = resources[0].ObjectType })));
+            new RelationshipsFilter { OptionalResourceType = resources[0].ObjectType }, cancellationToken: TestContext.Current.CancellationToken)));
         await Assert.ThrowsAsync<NotSupportedException>(() => Drain(sharded.ReverseQueryRelationships(
-            new SubjectsFilter(subjects[0].ObjectType))));
+            new SubjectsFilter(subjects[0].ObjectType), cancellationToken: TestContext.Current.CancellationToken)));
 
         // (f) Write-after-hydrate freshness: the shards above are hydrated at the OLD head, so a new
         // commit exercises catch-up-on-demand — the per-shard watermark is the closed-timestamp gate.
@@ -263,11 +263,11 @@ public class ShardedReaderEquivalenceTests
         var reverse = new SubjectsFilter(rel.Subject.ObjectType, OptionalSubjectIds: [rel.Subject.ObjectId]);
 
         var failures = new List<string>();
-        var sequencerForward = await Collect(sequencer.QueryRelationships(forward));
-        CompareSorted(sequencerForward, await Collect(sharded.QueryRelationships(forward)),
+        var sequencerForward = await Collect(TestContext.Current.CancellationToken, sequencer.QueryRelationships(forward));
+        CompareSorted(sequencerForward, await Collect(TestContext.Current.CancellationToken, sharded.QueryRelationships(forward)),
             $"freshness forward {Identity(rel)}", failures);
-        var sequencerReverse = await Collect(sequencer.ReverseQueryRelationships(reverse));
-        CompareSorted(sequencerReverse, await Collect(sharded.ReverseQueryRelationships(reverse)),
+        var sequencerReverse = await Collect(TestContext.Current.CancellationToken, sequencer.ReverseQueryRelationships(reverse));
+        CompareSorted(sequencerReverse, await Collect(TestContext.Current.CancellationToken, sharded.ReverseQueryRelationships(reverse)),
             $"freshness reverse {Identity(rel)}", failures);
         Assert.True(
             failures.Count == 0,
@@ -294,9 +294,9 @@ public class ShardedReaderEquivalenceTests
         var file = ValidationFileLoader.LoadFromFile(path);
 
         await using var cluster = await MeshTestCluster.CreateAsync(file.SchemaText);
-        await Seed(cluster.Datastore, file.Relationships);
+        await Seed(TestContext.Current.CancellationToken, cluster.Datastore, file.Relationships);
 
-        var head = await cluster.Datastore.HeadRevision();
+        var head = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         IGraphReader sequencer = cluster.Datastore.SnapshotReader(head.Revision);
         IGraphReader sharded = new ShardedGraphReader(cluster.GrainFactory, Nanos(head.Revision));
 
@@ -305,15 +305,15 @@ public class ShardedReaderEquivalenceTests
 
         // Unsorted: multiset equality against the sequencer-snapshot reader.
         CompareSorted(
-            await Collect(sequencer.ReverseQueryRelationships(filter)),
-            await Collect(sharded.ReverseQueryRelationships(filter)),
+            await Collect(TestContext.Current.CancellationToken, sequencer.ReverseQueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken)),
+            await Collect(TestContext.Current.CancellationToken, sharded.ReverseQueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken)),
             $"multi-id reverse [{string.Join(",", subjectIds)}]",
             failures);
 
         // Sorted: the merged cross-shard sequence must BE the global BySubject order.
         var sorted = new ReverseQueryOptions(ReverseQuerySort.BySubject);
-        var expectedRows = await Materialize(sequencer.ReverseQueryRelationships(filter, sorted));
-        var actualRows = await Materialize(sharded.ReverseQueryRelationships(filter, sorted));
+        var expectedRows = await Materialize(sequencer.ReverseQueryRelationships(filter, sorted, cancellationToken: TestContext.Current.CancellationToken));
+        var actualRows = await Materialize(sharded.ReverseQueryRelationships(filter, sorted, cancellationToken: TestContext.Current.CancellationToken));
         CompareOrdered(
             expectedRows.Select(Canonical).ToList(),
             actualRows.Select(Canonical).ToList(),
@@ -336,10 +336,10 @@ public class ShardedReaderEquivalenceTests
 
         var resume = new ReverseQueryOptions(ReverseQuerySort.BySubject, After: boundary);
         var sequencerRemainder =
-            (await Materialize(sequencer.ReverseQueryRelationships(filter, resume))).Select(Canonical).ToList();
+            (await Materialize(sequencer.ReverseQueryRelationships(filter, resume, cancellationToken: TestContext.Current.CancellationToken))).Select(Canonical).ToList();
         CompareOrdered(
             sequencerRemainder,
-            (await Materialize(sharded.ReverseQueryRelationships(filter, resume))).Select(Canonical).ToList(),
+            (await Materialize(sharded.ReverseQueryRelationships(filter, resume, cancellationToken: TestContext.Current.CancellationToken))).Select(Canonical).ToList(),
             $"multi-id boundary-crossing resume [{string.Join(",", subjectIds)}]",
             failures);
         // The remainder is exactly the later subjects' rows — the resume genuinely crossed the boundary.
@@ -410,24 +410,24 @@ public class ShardedReaderEquivalenceTests
         var file = ValidationFileLoader.LoadFromFile(path);
 
         await using var cluster = await MeshTestCluster.CreateAsync(file.SchemaText);
-        await Seed(cluster.Datastore, file.Relationships);
+        await Seed(TestContext.Current.CancellationToken, cluster.Datastore, file.Relationships);
 
-        var head = await cluster.Datastore.HeadRevision();
+        var head = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         IGraphReader sequencer = cluster.Datastore.SnapshotReader(head.Revision);
         IGraphReader sharded = new ShardedGraphReader(cluster.GrainFactory, Nanos(head.Revision));
 
         var failures = new List<string>();
-        var narrowed = await Collect(sequencer.ReverseQueryRelationships(filter));
+        var narrowed = await Collect(TestContext.Current.CancellationToken, sequencer.ReverseQueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken));
         CompareSorted(
             narrowed.ToList(),
-            await Collect(sharded.ReverseQueryRelationships(filter)),
+            await Collect(TestContext.Current.CancellationToken, sharded.ReverseQueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken)),
             $"narrowed reverse {filter}",
             failures);
         Assert.True(failures.Count == 0, $"{fileName}: narrowing pass diverged:\n{string.Join('\n', failures)}");
 
         // The filter is genuinely narrowing: the subject's whole slice holds MORE rows than survive it.
-        var unfiltered = await Collect(sharded.ReverseQueryRelationships(
-            new SubjectsFilter(filter.SubjectType, OptionalSubjectIds: filter.OptionalSubjectIds)));
+        var unfiltered = await Collect(TestContext.Current.CancellationToken, sharded.ReverseQueryRelationships(
+            new SubjectsFilter(filter.SubjectType, OptionalSubjectIds: filter.OptionalSubjectIds), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(expectedCount, narrowed.Count);
         Assert.True(
             unfiltered.Count > narrowed.Count,
@@ -459,9 +459,9 @@ public class ShardedReaderEquivalenceTests
         var file = ValidationFileLoader.LoadFromFile(path);
 
         await using var cluster = await MeshTestCluster.CreateAsync(file.SchemaText);
-        await Seed(cluster.Datastore, file.Relationships);
+        await Seed(TestContext.Current.CancellationToken, cluster.Datastore, file.Relationships);
 
-        var head = await cluster.Datastore.HeadRevision();
+        var head = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         IGraphReader sequencer = cluster.Datastore.SnapshotReader(head.Revision);
         IGraphReader sharded = new ShardedGraphReader(cluster.GrainFactory, Nanos(head.Revision));
 
@@ -482,8 +482,8 @@ public class ShardedReaderEquivalenceTests
             ],
         };
 
-        var expected = await Collect(sequencer.QueryRelationships(filter));
-        var actual = await Collect(sharded.QueryRelationships(filter));
+        var expected = await Collect(TestContext.Current.CancellationToken, sequencer.QueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken));
+        var actual = await Collect(TestContext.Current.CancellationToken, sharded.QueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken));
         var failures = new List<string>();
         CompareSorted(expected, actual, $"direct-check union {resourceType}:{resourceId}#{resourceRelation}", failures);
         Assert.True(failures.Count == 0, $"{fileName}: direct-check-shaped pass diverged:\n{string.Join('\n', failures)}");
@@ -523,7 +523,7 @@ public class ShardedReaderEquivalenceTests
         // Hydrate X's forward shard at the current head via a direct grain call.
         var shard = cluster.GrainFactory.GetGrain<IGraphShardGrain>(
             GraphShardGrainKey.Build(GraphShardKeyWire.ForResource("doc", "x")));
-        var headBefore = await cluster.Datastore.HeadRevision();
+        var headBefore = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         var hydrated = await shard.RowsAt(Nanos(headBefore.Revision), null, CancellationToken.None);
         Assert.Single(hydrated.Rows);
 
@@ -533,14 +533,14 @@ public class ShardedReaderEquivalenceTests
             await Write(cluster.Datastore, Row($"other-{i}", "carol"));
         await Write(cluster.Datastore, Row("x", "late"));
 
-        var head = await cluster.Datastore.HeadRevision();
+        var head = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         var reply = await shard.RowsAt(Nanos(head.Revision), null, CancellationToken.None);
         var actual = reply.Rows.Select(WireConvert.ToRelationship).Select(Canonical).ToList();
 
         Assert.Contains(Canonical(Row("x", "late")), actual);
 
-        var expected = await Collect(cluster.Datastore.SnapshotReader(head.Revision).QueryRelationships(
-            new RelationshipsFilter { OptionalResourceType = "doc", OptionalResourceIds = ["x"] }));
+        var expected = await Collect(TestContext.Current.CancellationToken, cluster.Datastore.SnapshotReader(head.Revision).QueryRelationships(
+            new RelationshipsFilter { OptionalResourceType = "doc", OptionalResourceIds = ["x"] }, cancellationToken: TestContext.Current.CancellationToken));
         var failures = new List<string>();
         CompareSorted(expected, actual, "post-paging rows of doc:x", failures);
         Assert.True(failures.Count == 0, $"paged catch-up diverged:\n{string.Join('\n', failures)}");
@@ -573,17 +573,17 @@ public class ShardedReaderEquivalenceTests
         [
             new RelationshipUpdate(Row("x", "alice"), UpdateOperation.Create),
             new RelationshipUpdate(Row("cold", "carol"), UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
         var rd = await cluster.Datastore.ReadWriteTx(tx =>
-            tx.WriteRelationships([new RelationshipUpdate(Row("x", "bob"), UpdateOperation.Create)]));
+            tx.WriteRelationships([new RelationshipUpdate(Row("x", "bob"), UpdateOperation.Create)]), cancellationToken: TestContext.Current.CancellationToken);
         await cluster.Datastore.ReadWriteTx(tx =>
-            tx.WriteRelationships([new RelationshipUpdate(Row("x", "bob"), UpdateOperation.Delete)]));
+            tx.WriteRelationships([new RelationshipUpdate(Row("x", "bob"), UpdateOperation.Delete)]), cancellationToken: TestContext.Current.CancellationToken);
 
         var floor = await cluster.GrainFactory.GetGrain<IDatastoreGrain>(IDatastoreGrain.Key).RunGc();
         Assert.NotNull(floor);
         Assert.True(floor > Nanos(rd), $"Window=Zero GC floor {floor} must land past Rd {Nanos(rd)}");
 
-        var head = await cluster.Datastore.HeadRevision();
+        var head = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
 
         // (a) A COLD shard — written before GC, first ever read now — hydrates from the post-GC
         // snapshot and serves correctly at head.
@@ -607,8 +607,8 @@ public class ShardedReaderEquivalenceTests
         {
             var filter = new RelationshipsFilter { OptionalResourceType = "doc", OptionalResourceIds = [id] };
             CompareSorted(
-                await Collect(sequencer.QueryRelationships(filter)),
-                await Collect(sharded.QueryRelationships(filter)),
+                await Collect(TestContext.Current.CancellationToken, sequencer.QueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken)),
+                await Collect(TestContext.Current.CancellationToken, sharded.QueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken)),
                 $"post-GC forward doc:{id}",
                 failures);
         }
@@ -616,8 +616,8 @@ public class ShardedReaderEquivalenceTests
         {
             var filter = new SubjectsFilter("user", OptionalSubjectIds: [subjectId]);
             CompareSorted(
-                await Collect(sequencer.ReverseQueryRelationships(filter)),
-                await Collect(sharded.ReverseQueryRelationships(filter)),
+                await Collect(TestContext.Current.CancellationToken, sequencer.ReverseQueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken)),
+                await Collect(TestContext.Current.CancellationToken, sharded.ReverseQueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken)),
                 $"post-GC reverse user:{subjectId}",
                 failures);
         }
@@ -653,11 +653,11 @@ public class ShardedReaderEquivalenceTests
         await using var cluster = await MeshTestCluster.CreateAsync(schema, gcWindow: gcWindow);
 
         await cluster.Datastore.ReadWriteTx(tx =>
-            tx.WriteRelationships([new RelationshipUpdate(Row("x", "alice"), UpdateOperation.Create)]));
+            tx.WriteRelationships([new RelationshipUpdate(Row("x", "alice"), UpdateOperation.Create)]), cancellationToken: TestContext.Current.CancellationToken);
         var rd = await cluster.Datastore.ReadWriteTx(tx =>
-            tx.WriteRelationships([new RelationshipUpdate(Row("x", "bob"), UpdateOperation.Create)]));
+            tx.WriteRelationships([new RelationshipUpdate(Row("x", "bob"), UpdateOperation.Create)]), cancellationToken: TestContext.Current.CancellationToken);
         var r2 = await cluster.Datastore.ReadWriteTx(tx =>
-            tx.WriteRelationships([new RelationshipUpdate(Row("x", "bob"), UpdateOperation.Delete)]));
+            tx.WriteRelationships([new RelationshipUpdate(Row("x", "bob"), UpdateOperation.Delete)]), cancellationToken: TestContext.Current.CancellationToken);
 
         // Hydrate the shard WARM at the post-delete head: its state carries bob's full MVCC history and
         // no GC floor yet, and its watermark sits exactly at r2.
@@ -670,21 +670,21 @@ public class ShardedReaderEquivalenceTests
         // = head = r2 — past the delete (rd's row history is collected) and exactly at the warm shard's
         // watermark, which is the premise that forces the catch-up to FOLD the GcApplied event from the
         // retained tail (a floor above the watermark would force a re-bootstrap instead).
-        await Task.Delay(gcWindow + TimeSpan.FromMilliseconds(100));
+        await Task.Delay(gcWindow + TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
         var floor = await cluster.GrainFactory.GetGrain<IDatastoreGrain>(IDatastoreGrain.Key).RunGc();
         Assert.NotNull(floor);
         Assert.True(floor > Nanos(rd), $"GC floor {floor} must land past Rd {Nanos(rd)}");
         Assert.Equal(Nanos(r2), floor.Value);
 
-        var head = await cluster.Datastore.HeadRevision();
+        var head = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
 
         // (a) WITHOUT deactivating: the warm shard catches up by folding the GcApplied event and serves
         // post-GC-correct rows at the new head, agreeing with the sequencer-snapshot reader.
         var atHead = await shard.RowsAt(Nanos(head.Revision), null, CancellationToken.None);
         Assert.Equal("alice", Assert.Single(atHead.Rows).SubjectId);
 
-        var expected = await Collect(cluster.Datastore.SnapshotReader(head.Revision).QueryRelationships(
-            new RelationshipsFilter { OptionalResourceType = "doc", OptionalResourceIds = ["x"] }));
+        var expected = await Collect(TestContext.Current.CancellationToken, cluster.Datastore.SnapshotReader(head.Revision).QueryRelationships(
+            new RelationshipsFilter { OptionalResourceType = "doc", OptionalResourceIds = ["x"] }, cancellationToken: TestContext.Current.CancellationToken));
         var actual = atHead.Rows.Select(WireConvert.ToRelationship).Select(Canonical).ToList();
         var failures = new List<string>();
         CompareSorted(expected, actual, "post-GC warm rows of doc:x", failures);
@@ -698,12 +698,12 @@ public class ShardedReaderEquivalenceTests
 
     // --- helpers ---
 
-    private static async Task Seed(IDatastore datastore, IReadOnlyList<Relationship> relationships)
+    private static async Task Seed(CancellationToken cancellationToken, IDatastore datastore, IReadOnlyList<Relationship> relationships)
     {
         var updates = relationships
             .Select(r => new RelationshipUpdate(r, UpdateOperation.Create))
             .ToList();
-        await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates));
+        await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates), cancellationToken: cancellationToken);
     }
 
     /// <summary>First, middle and last of the distinct subjects in a stable order (deduplicated).</summary>
@@ -733,7 +733,7 @@ public class ShardedReaderEquivalenceTests
         }
     }
 
-    private static async Task<List<string>> Collect(IAsyncEnumerable<Relationship> source) =>
+    private static async Task<List<string>> Collect(CancellationToken cancellationToken, IAsyncEnumerable<Relationship> source) =>
         (await Materialize(source)).Select(Canonical).ToList();
 
     private static async Task<List<Relationship>> Materialize(IAsyncEnumerable<Relationship> source)

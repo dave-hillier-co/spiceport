@@ -72,14 +72,14 @@ public class LookupSubjectsEngineTests
         return new CheckEngine(compiled.Namespaces, compiled.Caveats);
     }
 
-    private static async Task<(ReferenceDatastore Store, IRevision Rev)> Seed(params Relationship[] rels)
+    private static async Task<(ReferenceDatastore Store, IRevision Rev)> Seed(CancellationToken cancellationToken, params Relationship[] rels)
     {
         var store = new ReferenceDatastore();
         var rev = await store.ReadWriteTx(async tx =>
         {
             var updates = rels.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList();
             await tx.WriteRelationships(updates);
-        });
+        }, cancellationToken: cancellationToken);
         return (store, rev);
     }
 
@@ -97,10 +97,10 @@ public class LookupSubjectsEngineTests
             subject,
             new ContextualizedCaveat(caveatName, ctx));
 
-    private static async Task<List<FoundSubject>> Collect(IAsyncEnumerable<FoundSubject> e)
+    private static async Task<List<FoundSubject>> Collect(CancellationToken cancellationToken, IAsyncEnumerable<FoundSubject> e)
     {
         var list = new List<FoundSubject>();
-        await foreach (var f in e)
+        await foreach (var f in e.WithCancellation(cancellationToken))
             list.Add(f);
         return list;
     }
@@ -108,13 +108,13 @@ public class LookupSubjectsEngineTests
     [Fact]
     public async Task Direct_ReturnsWrittenSubjects()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "viewer", Onr("user", "alice")),
             Tuple("document", "doc1", "viewer", Onr("user", "bob")));
         var engine = BuildEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
-        var found = await Collect(engine.LookupSubjects(reader, Onr("document", "doc1", "viewer"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("document", "doc1", "viewer"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         var ids = found.Select(f => f.SubjectId).OrderBy(x => x).ToArray();
         Assert.Equal(["alice", "bob"], ids);
@@ -124,14 +124,14 @@ public class LookupSubjectsEngineTests
     [Fact]
     public async Task Union_MergesSubjectsAcrossChildren()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "viewer", Onr("user", "alice")),
             Tuple("document", "doc1", "editor", Onr("user", "bob")));
         var engine = BuildEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
         // view = viewer + editor
-        var found = await Collect(engine.LookupSubjects(reader, Onr("document", "doc1", "view"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("document", "doc1", "view"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal(["alice", "bob"], found.Select(f => f.SubjectId).OrderBy(x => x).ToArray());
     }
@@ -139,7 +139,7 @@ public class LookupSubjectsEngineTests
     [Fact]
     public async Task Intersection_KeepsOnlyCommonSubjects()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "editor", Onr("user", "alice")),
             Tuple("document", "doc1", "viewer", Onr("user", "alice")),
             Tuple("document", "doc1", "editor", Onr("user", "bob")));
@@ -147,7 +147,7 @@ public class LookupSubjectsEngineTests
         var reader = store.SnapshotReader(rev);
 
         // edit_only = editor & viewer ; only alice is in both.
-        var found = await Collect(engine.LookupSubjects(reader, Onr("document", "doc1", "edit_only"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("document", "doc1", "edit_only"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal(["alice"], found.Select(f => f.SubjectId).ToArray());
     }
@@ -155,7 +155,7 @@ public class LookupSubjectsEngineTests
     [Fact]
     public async Task Exclusion_RemovesBannedSubjects()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "viewer", Onr("user", "alice")),
             Tuple("document", "doc1", "viewer", Onr("user", "bob")),
             Tuple("document", "doc1", "banned", Onr("user", "bob")));
@@ -163,7 +163,7 @@ public class LookupSubjectsEngineTests
         var reader = store.SnapshotReader(rev);
 
         // allowed_view = viewer - banned ; bob is banned.
-        var found = await Collect(engine.LookupSubjects(reader, Onr("document", "doc1", "allowed_view"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("document", "doc1", "allowed_view"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal(["alice"], found.Select(f => f.SubjectId).ToArray());
     }
@@ -171,14 +171,14 @@ public class LookupSubjectsEngineTests
     [Fact]
     public async Task Arrow_ReachesSubjectsThroughParent()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "parent", Onr("document", "folderDoc")),
             Tuple("document", "folderDoc", "viewer", Onr("user", "alice")));
         var engine = BuildEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
         // inherited_view = viewer + parent->view
-        var found = await Collect(engine.LookupSubjects(reader, Onr("document", "doc1", "inherited_view"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("document", "doc1", "inherited_view"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Contains(found, f => f.SubjectId == "alice");
     }
@@ -186,13 +186,13 @@ public class LookupSubjectsEngineTests
     [Fact]
     public async Task NestedUserset_ReachesConcreteSubjects()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("group", "eng", "member", Onr("user", "alice")),
             Tuple("document", "doc1", "viewer", Onr("group", "eng", "member")));
         var engine = BuildEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
-        var found = await Collect(engine.LookupSubjects(reader, Onr("document", "doc1", "viewer"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("document", "doc1", "viewer"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal(["alice"], found.Select(f => f.SubjectId).ToArray());
     }
@@ -200,13 +200,13 @@ public class LookupSubjectsEngineTests
     [Fact]
     public async Task Userset_SubjectRelationRequest_ReturnsUserset()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "viewer", Onr("group", "eng", "member")));
         var engine = BuildEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
         // Requesting subject type group with subrelation member should return the userset verbatim.
-        var found = await Collect(engine.LookupSubjects(reader, Onr("document", "doc1", "viewer"), "group", "member"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("document", "doc1", "viewer"), "group", "member", cancellationToken: TestContext.Current.CancellationToken));
 
         var single = Assert.Single(found);
         Assert.Equal("eng", single.SubjectId);
@@ -216,12 +216,12 @@ public class LookupSubjectsEngineTests
     [Fact]
     public async Task Wildcard_IsReturnedAsWildcardFoundSubject()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "viewer", Onr("user", CoreConstants.PublicWildcard)));
         var engine = BuildEngine(WildcardSchema);
         var reader = store.SnapshotReader(rev);
 
-        var found = await Collect(engine.LookupSubjects(reader, Onr("document", "doc1", "view"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("document", "doc1", "view"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         var single = Assert.Single(found);
         Assert.True(single.IsWildcard);
@@ -234,13 +234,13 @@ public class LookupSubjectsEngineTests
     {
         // special = {tom}; any = {*}. special & any must yield {tom} (a concrete matches a wildcard),
         // not empty. The old keyed-by-id set produced empty because "*" != "user:tom".
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "special", Onr("user", "tom")),
             Tuple("document", "doc1", "any", Onr("user", CoreConstants.PublicWildcard)));
         var engine = BuildEngine(WildcardAlgebraSchema);
         var reader = store.SnapshotReader(rev);
 
-        var found = await Collect(engine.LookupSubjects(reader, Onr("document", "doc1", "special_and_any"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("document", "doc1", "special_and_any"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         var single = Assert.Single(found);
         Assert.Equal("tom", single.SubjectId);
@@ -252,14 +252,14 @@ public class LookupSubjectsEngineTests
     public async Task BaseMinusWildcard_RemovesConcretesModuloExclusions()
     {
         // special = {tom, amy}; blocked = {*}. special - blocked removes everything.
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "special", Onr("user", "tom")),
             Tuple("document", "doc1", "special", Onr("user", "amy")),
             Tuple("document", "doc1", "blocked", Onr("user", CoreConstants.PublicWildcard)));
         var engine = BuildEngine(WildcardAlgebraSchema);
         var reader = store.SnapshotReader(rev);
 
-        var found = await Collect(engine.LookupSubjects(reader, Onr("document", "doc1", "special_minus_blocked"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("document", "doc1", "special_minus_blocked"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Empty(found);
     }
@@ -268,7 +268,7 @@ public class LookupSubjectsEngineTests
     public async Task WildcardIntersectWildcard_YieldsWildcard()
     {
         // special would need a wildcard too; use any & blocked which are both wildcard-capable.
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "any", Onr("user", CoreConstants.PublicWildcard)),
             Tuple("document", "doc1", "special", Onr("user", "tom")),
             Tuple("document", "doc1", "special", Onr("user", "amy")));
@@ -276,7 +276,7 @@ public class LookupSubjectsEngineTests
         var reader = store.SnapshotReader(rev);
 
         // special & any : both tom and amy are concretes that match the wildcard => {tom, amy}.
-        var found = await Collect(engine.LookupSubjects(reader, Onr("document", "doc1", "special_and_any"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("document", "doc1", "special_and_any"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal(["amy", "tom"], found.Select(f => f.SubjectId).OrderBy(x => x).ToArray());
         Assert.All(found, f => Assert.False(f.IsWildcard));
@@ -285,7 +285,7 @@ public class LookupSubjectsEngineTests
     [Fact]
     public async Task Caveated_SubjectCarriesCaveatVerbatim()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Caveated("document", "doc1", "viewer", Onr("user", "alice"), "over_age",
                 new Dictionary<string, object?> { ["min_age"] = 18 }),
             Tuple("document", "doc1", "viewer", Onr("user", "bob")));
@@ -293,7 +293,7 @@ public class LookupSubjectsEngineTests
         var checkEngine = BuildCheckEngine(CaveatSchema);
         var reader = store.SnapshotReader(rev);
 
-        var found = await Collect(engine.LookupSubjects(reader, Onr("document", "doc1", "view"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("document", "doc1", "view"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         var alice = Assert.Single(found, f => f.SubjectId == "alice");
         Assert.NotNull(alice.Caveat); // the Caveated marker.
@@ -304,20 +304,20 @@ public class LookupSubjectsEngineTests
         var memberCtx = new Dictionary<string, object?> { ["age"] = 21 };
         var notMemberCtx = new Dictionary<string, object?> { ["age"] = 16 };
         Assert.Equal(Membership.Member,
-            (await checkEngine.Check(reader, "document", "doc1", "view", Onr("user", "alice"), memberCtx)).Verdict);
+            (await checkEngine.Check(reader, "document", "doc1", "view", Onr("user", "alice"), memberCtx, cancellationToken: TestContext.Current.CancellationToken)).Verdict);
         Assert.Equal(Membership.NotMember,
-            (await checkEngine.Check(reader, "document", "doc1", "view", Onr("user", "alice"), notMemberCtx)).Verdict);
+            (await checkEngine.Check(reader, "document", "doc1", "view", Onr("user", "alice"), notMemberCtx, cancellationToken: TestContext.Current.CancellationToken)).Verdict);
     }
 
     [Fact]
     public async Task SelfShortCircuit_YieldsResourceWhenTypeAndRelationMatch()
     {
-        var (store, rev) = await Seed();
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken);
         var engine = BuildEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
         // Asking for subjects of (user, ...) on user:alice#... returns alice itself.
-        var found = await Collect(engine.LookupSubjects(reader, Onr("user", "alice"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("user", "alice"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         var single = Assert.Single(found);
         Assert.Equal("alice", single.SubjectId);
@@ -326,13 +326,13 @@ public class LookupSubjectsEngineTests
     [Fact]
     public async Task CyclicSchema_Terminates()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("group", "a", "member", Onr("group", "b", "member")),
             Tuple("group", "b", "member", Onr("group", "a", "member")));
         var engine = BuildEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
-        var found = await Collect(engine.LookupSubjects(reader, Onr("group", "a", "member"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("group", "a", "member"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Empty(found);
     }
@@ -344,7 +344,7 @@ public class LookupSubjectsEngineTests
     [InlineData("inherited_view")]
     public async Task LookupSubjects_AgreesWithCheck(string permission)
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "parent", Onr("document", "folder")),
             Tuple("document", "folder", "viewer", Onr("user", "dave")),
             Tuple("document", "doc1", "viewer", Onr("user", "alice")),
@@ -356,14 +356,14 @@ public class LookupSubjectsEngineTests
         var check = BuildCheckEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
-        var found = await Collect(engine.LookupSubjects(reader, Onr("document", "doc1", permission), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("document", "doc1", permission), "user", cancellationToken: TestContext.Current.CancellationToken));
         var foundIds = found.Select(f => f.SubjectId).ToHashSet();
 
         // Soundness + completeness against Check (the definitional semantics for lookups) across the full universe.
         string[] universe = ["alice", "bob", "carol", "dave", "erin"];
         foreach (var id in universe)
         {
-            var verdict = (await check.Check(reader, "document", "doc1", permission, Onr("user", id))).Verdict;
+            var verdict = (await check.Check(reader, "document", "doc1", permission, Onr("user", id), cancellationToken: TestContext.Current.CancellationToken)).Verdict;
             Assert.Equal(verdict == Membership.Member, foundIds.Contains(id));
         }
     }
@@ -387,13 +387,13 @@ public class LookupSubjectsEngineTests
     [Fact]
     public async Task Union_of_unconditional_and_caveated_same_subject_is_unconditional()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("doc", "1", "viewer", Onr("user", "alice")),
             Caveated("doc", "1", "cond_viewer", Onr("user", "alice"), "somecaveat"));
         var engine = BuildEngine(ShortCircuitUnionSchema);
         var reader = store.SnapshotReader(rev);
 
-        var found = await Collect(engine.LookupSubjects(reader, Onr("doc", "1", "view"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("doc", "1", "view"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         var alice = Assert.Single(found);
         Assert.Equal("alice", alice.SubjectId);
@@ -424,7 +424,7 @@ public class LookupSubjectsEngineTests
     [Fact]
     public async Task Intersection_of_wildcards_with_conditional_and_unconditional_exclusion_excludes_unconditionally()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("doc", "1", "a", Onr("user", CoreConstants.PublicWildcard)),
             Tuple("doc", "1", "b", Onr("user", CoreConstants.PublicWildcard)),
             Tuple("doc", "1", "banned", Onr("user", "alice")),
@@ -432,7 +432,7 @@ public class LookupSubjectsEngineTests
         var engine = BuildEngine(ShortCircuitExclusionSchema);
         var reader = store.SnapshotReader(rev);
 
-        var found = await Collect(engine.LookupSubjects(reader, Onr("doc", "1", "view"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("doc", "1", "view"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         var wildcard = Assert.Single(found);
         Assert.True(wildcard.IsWildcard);
@@ -462,13 +462,13 @@ public class LookupSubjectsEngineTests
     [Fact]
     public async Task Union_of_unconditional_and_caveated_wildcards_is_unconditional()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("doc", "1", "a", Onr("user", CoreConstants.PublicWildcard)),
             Caveated("doc", "1", "b", Onr("user", CoreConstants.PublicWildcard), "somecaveat"));
         var engine = BuildEngine(ShortCircuitWildcardUnionSchema);
         var reader = store.SnapshotReader(rev);
 
-        var found = await Collect(engine.LookupSubjects(reader, Onr("doc", "1", "view"), "user"));
+        var found = await Collect(TestContext.Current.CancellationToken, engine.LookupSubjects(reader, Onr("doc", "1", "view"), "user", cancellationToken: TestContext.Current.CancellationToken));
 
         var wildcard = Assert.Single(found);
         Assert.True(wildcard.IsWildcard);

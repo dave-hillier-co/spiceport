@@ -31,17 +31,12 @@ public class SequencerMetricsTests
         var rel = Relationship.Create(
             new ObjectAndRelation("doc", "d1", "viewer"),
             new ObjectAndRelation("user", "u1", CoreConstants.Ellipsis));
-        await cluster.Datastore.ReadWriteTx(
-            tx => tx.WriteRelationships([new RelationshipUpdate(rel, UpdateOperation.Create)]));
+        await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships([new RelationshipUpdate(rel, UpdateOperation.Create)]), cancellationToken: TestContext.Current.CancellationToken);
 
         // One fully-consistent check: the revision resolver must sample the real head (GetHead), and
         // the engine's graph read hits a COLD GraphShardGrain (fresh cluster, first activation for
         // f/doc/d1), which always hydrates via the sequencer's ReadShard — the forced cold shard read.
-        var result = await cluster.Checker.Check(
-            "doc", "d1", "viewer",
-            new ObjectAndRelation("user", "u1", CoreConstants.Ellipsis),
-            caveatContext: null,
-            consistency: ConsistencyRequirement.FullyConsistent);
+        var result = await cluster.Checker.Check("doc", "d1", "viewer", new ObjectAndRelation("user", "u1", CoreConstants.Ellipsis), caveatContext: null, consistency: ConsistencyRequirement.FullyConsistent, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.Member, result.Verdict);
 
         var m = cluster.SequencerMetricsSnapshot();
@@ -76,16 +71,11 @@ public class SequencerMetricsTests
         var rel = Relationship.Create(
             new ObjectAndRelation("doc", "d2", "viewer"),
             new ObjectAndRelation("user", "u2", CoreConstants.Ellipsis));
-        await cluster.Datastore.ReadWriteTx(
-            tx => tx.WriteRelationships([new RelationshipUpdate(rel, UpdateOperation.Create)]));
+        await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships([new RelationshipUpdate(rel, UpdateOperation.Create)]), cancellationToken: TestContext.Current.CancellationToken);
 
         for (var i = 0; i < 10; i++)
         {
-            var result = await cluster.Checker.Check(
-                "doc", "d2", "viewer",
-                new ObjectAndRelation("user", "u2", CoreConstants.Ellipsis),
-                caveatContext: null,
-                consistency: ConsistencyRequirement.FullyConsistent);
+            var result = await cluster.Checker.Check("doc", "d2", "viewer", new ObjectAndRelation("user", "u2", CoreConstants.Ellipsis), caveatContext: null, consistency: ConsistencyRequirement.FullyConsistent, ct: TestContext.Current.CancellationToken);
             Assert.Equal(Membership.Member, result.Verdict);
         }
 

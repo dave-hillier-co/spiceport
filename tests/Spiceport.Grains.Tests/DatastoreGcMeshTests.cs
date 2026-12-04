@@ -111,8 +111,8 @@ public class DatastoreGcMeshTests
         IDatastore ds = new GrainBackedDatastore(scope.Cluster.GrainFactory, hub);
         var grain = Grain(scope.Cluster);
 
-        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice"), Create("b", "bob") }));
-        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Delete("a", "alice") })); // "a" now dead
+        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice"), Create("b", "bob") }), cancellationToken: TestContext.Current.CancellationToken);
+        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Delete("a", "alice") }), cancellationToken: TestContext.Current.CancellationToken); // "a" now dead
 
         var headBefore = (await grain.GetHead()).Head;
 
@@ -145,8 +145,8 @@ public class DatastoreGcMeshTests
         IDatastore ds = new GrainBackedDatastore(scope.Cluster.GrainFactory, hub);
         var grain = Grain(scope.Cluster);
 
-        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice") }));
-        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Delete("a", "alice") }));
+        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice") }), cancellationToken: TestContext.Current.CancellationToken);
+        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Delete("a", "alice") }), cancellationToken: TestContext.Current.CancellationToken);
 
         var headBefore = await grain.GetHead();
 
@@ -207,17 +207,17 @@ public class DatastoreGcMeshTests
         IDatastore reader = new GrainBackedDatastore(gf, readerHub); // a SEPARATE facade instance
         var grain = Grain(scope.Cluster);
 
-        var rev1 = await writer.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice") }));
+        var rev1 = await writer.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice") }), cancellationToken: TestContext.Current.CancellationToken);
 
         // A pre-GC reader on the second instance sees the row live at its revision.
         var before = await LiveIds(reader.SnapshotReader(rev1));
         Assert.Contains("a:alice", before);
 
-        await writer.ReadWriteTx(tx => tx.WriteRelationships(new[] { Delete("a", "alice") }));
+        await writer.ReadWriteTx(tx => tx.WriteRelationships(new[] { Delete("a", "alice") }), cancellationToken: TestContext.Current.CancellationToken);
         var floor = await grain.RunGc();
         Assert.NotNull(floor);
 
-        var head = await writer.HeadRevision();
+        var head = await writer.HeadRevision(TestContext.Current.CancellationToken);
         var after = await LiveIds(reader.SnapshotReader(head.Revision));
         Assert.DoesNotContain("a:alice", after);
     }
@@ -236,8 +236,8 @@ public class DatastoreGcMeshTests
         IDatastore ds = new GrainBackedDatastore(scope.Cluster.GrainFactory, hub);
         var grain = Grain(scope.Cluster);
 
-        var oldHead = await ds.HeadRevision(); // strictly before the write below, so below the post-GC floor
-        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice") }));
+        var oldHead = await ds.HeadRevision(TestContext.Current.CancellationToken); // strictly before the write below, so below the post-GC floor
+        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice") }), cancellationToken: TestContext.Current.CancellationToken);
 
         var floor = await grain.RunGc();
         Assert.NotNull(floor);
@@ -246,13 +246,13 @@ public class DatastoreGcMeshTests
         var reader = ds.SnapshotReader(oldHead.Revision);
         await Assert.ThrowsAsync<RevisionNotFoundException>(async () =>
         {
-            await foreach (var _ in reader.QueryRelationships(new RelationshipsFilter()))
+            await foreach (var _ in reader.QueryRelationships(new RelationshipsFilter(), TestContext.Current.CancellationToken))
             {
             }
         });
 
         // A reader pinned AT (or above) the floor still serves: the retained rows are intact.
-        var head = await ds.HeadRevision();
+        var head = await ds.HeadRevision(TestContext.Current.CancellationToken);
         var live = await LiveIds(ds.SnapshotReader(head.Revision));
         Assert.Contains("a:alice", live);
     }
@@ -272,9 +272,10 @@ public class DatastoreGcMeshTests
         var committer = new GrainBackedDatastore(gf, committerHub);
         var grain = Grain(scope.Cluster);
 
-        var head = (await watcher.HeadRevision()).Revision;
+        var head = (await watcher.HeadRevision(TestContext.Current.CancellationToken)).Revision;
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var first = new TaskCompletionSource<RevisionChange>(TaskCreationOptions.RunContinuationsAsynchronously);
         var consume = Task.Run(async () =>
         {
@@ -290,7 +291,7 @@ public class DatastoreGcMeshTests
             {
                 first.TrySetException(ex);
             }
-        });
+        }, TestContext.Current.CancellationToken);
 
         // Let the stream park (and the hub's heartbeat register the observer), THEN run GC. A GC event
         // carries no relationship content, so it must not surface as a Watch item on its own.
@@ -299,7 +300,7 @@ public class DatastoreGcMeshTests
         Assert.NotNull(floor);
 
         // A commit made AFTER the GC event must still be delivered to the consumer parked before it.
-        await committer.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("z", "zed") }));
+        await committer.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("z", "zed") }), cancellationToken: TestContext.Current.CancellationToken);
 
         var observed = await first.Task.WaitAsync(TimeSpan.FromSeconds(20), cts.Token);
         await cts.CancelAsync();
@@ -317,15 +318,15 @@ public class DatastoreGcMeshTests
         IDatastore ds = new GrainBackedDatastore(scope.Cluster.GrainFactory, hub);
         var grain = Grain(scope.Cluster);
 
-        var oldHead = await ds.HeadRevision();
-        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice") }));
+        var oldHead = await ds.HeadRevision(TestContext.Current.CancellationToken);
+        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice") }), cancellationToken: TestContext.Current.CancellationToken);
 
         var floor = await grain.RunGc();
         Assert.NotNull(floor);
 
         await Assert.ThrowsAsync<RevisionNotFoundException>(async () =>
         {
-            await foreach (var _ in ds.Watch(oldHead.Revision, new WatchOptions(WatchContent.Relationships)))
+            await foreach (var _ in ds.Watch(oldHead.Revision, new WatchOptions(WatchContent.Relationships), TestContext.Current.CancellationToken))
                 break;
         });
     }
@@ -378,25 +379,25 @@ public class DatastoreGcMeshTests
         await using var hub = IsolatedWatchHub.Create(gf);
         IDatastore ds = new GrainBackedDatastore(gf, hub, gcOptions: gcOptions);
 
-        var revision = await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice") }));
+        var revision = await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice") }), cancellationToken: TestContext.Current.CancellationToken);
 
         // Immediately: within the 50ms window, so both checks pass.
-        Assert.True(await ds.CheckRevision(revision));
+        Assert.True(await ds.CheckRevision(revision, TestContext.Current.CancellationToken));
 
-        await Task.Delay(TimeSpan.FromMilliseconds(300));
+        await Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
 
         // Advance the head with a second write, minted from the current (300ms-later) wall clock, so the
         // nominal window's "head - window" bound moves past the first revision. The real GcFloor never
         // moved (no reminder, no manual RunGc) — the data is still fully present — but the nominal window
         // has now elapsed relative to head, so CheckRevision must reject the stale revision and Watch must
         // refuse to resume from it, exactly as it would for ReferenceDatastore/SpiceDB API-parity.
-        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("b", "bob") }));
+        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("b", "bob") }), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(0, (await grain.GetHead()).GcFloor);
-        Assert.False(await ds.CheckRevision(revision));
+        Assert.False(await ds.CheckRevision(revision, TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<RevisionNotFoundException>(async () =>
         {
-            await foreach (var _ in ds.Watch(revision, new WatchOptions(WatchContent.Relationships)))
+            await foreach (var _ in ds.Watch(revision, new WatchOptions(WatchContent.Relationships), TestContext.Current.CancellationToken))
                 break;
         });
     }
@@ -415,7 +416,7 @@ public class DatastoreGcMeshTests
         var reminderTable = services.GetRequiredService<IReminderTable>();
         var grainId = ((GrainReference)grain).GrainId;
 
-        var entry = await reminderTable.ReadRow(grainId, "mvcc-gc");
+        var entry = await reminderTable.ReadRow(grainId, "mvcc-gc", TestContext.Current.CancellationToken);
 
         Assert.NotNull(entry);
         Assert.Equal("mvcc-gc", entry.ReminderName);
@@ -432,7 +433,7 @@ public class DatastoreGcMeshTests
         IDatastore ds = new GrainBackedDatastore(scope.Cluster.GrainFactory, hub);
         var grain = Grain(scope.Cluster);
 
-        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice") }));
+        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("a", "alice") }), cancellationToken: TestContext.Current.CancellationToken);
         var floor = await grain.RunGc(); // RunGc itself remains fully usable without the reminder service
         Assert.NotNull(floor);
     }

@@ -171,10 +171,10 @@ public sealed class DatastoreGrainDurabilityTests
 
     private static readonly DateTimeOffset Expiry = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    [SkippableFact]
+    [Fact]
     public async Task GrainState_Survives_TrueReactivation_FromPostgres()
     {
-        Skip.IfNot(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
+        Assert.SkipUnless(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
 
         long writtenHead;
 
@@ -234,7 +234,7 @@ public sealed class DatastoreGrainDurabilityTests
                 });
 
                 await tx.WriteCounter("doc_viewers", counterFilter);
-            });
+            }, cancellationToken: TestContext.Current.CancellationToken);
 
             writtenHead = ((TimestampRevision)revision).TimestampNanosSinceEpoch;
         }
@@ -251,7 +251,7 @@ public sealed class DatastoreGrainDurabilityTests
 
             // Negative control: head must equal the written head. If state were lost the grain re-seeds
             // Empty(NowNanos) => a DIFFERENT, larger head and zero relationships. This is the lost-state tripwire.
-            var head = await dsB.HeadRevision();
+            var head = await dsB.HeadRevision(TestContext.Current.CancellationToken);
             var headNanos = ((TimestampRevision)head.Revision).TimestampNanosSinceEpoch;
             Assert.Equal(writtenHead, headNanos);
 
@@ -259,7 +259,7 @@ public sealed class DatastoreGrainDurabilityTests
 
             // All three relationships present (count is the second lost-state tripwire).
             var rels = new List<Relationship>();
-            await foreach (var rel in reader.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" }))
+            await foreach (var rel in reader.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" }, TestContext.Current.CancellationToken))
                 rels.Add(rel);
             Assert.Equal(3, rels.Count);
 
@@ -284,18 +284,18 @@ public sealed class DatastoreGrainDurabilityTests
             Assert.Equal(Expiry, expiringRead.OptionalExpiration);
 
             // Schema bytes survived.
-            var schema = await reader.ReadStoredSchema();
+            var schema = await reader.ReadStoredSchema(TestContext.Current.CancellationToken);
             Assert.NotNull(schema);
             Assert.True(Encoding.UTF8.GetBytes(SchemaText).SequenceEqual(schema!));
             // Schema hash at head is non-null (a schema was written).
             Assert.NotNull(head.SchemaHash);
 
             // Counter filter survived.
-            var counterFilterRead = await reader.ReadCounterFilter("doc_viewers");
+            var counterFilterRead = await reader.ReadCounterFilter("doc_viewers", TestContext.Current.CancellationToken);
             Assert.NotNull(counterFilterRead);
             Assert.Equal("doc", counterFilterRead!.OptionalResourceType);
             Assert.Equal("viewer", counterFilterRead.OptionalResourceRelation);
-            Assert.Equal(3ul, await reader.CountRelationships("doc_viewers"));
+            Assert.Equal(3ul, await reader.CountRelationships("doc_viewers", TestContext.Current.CancellationToken));
         }
         finally
         {
@@ -309,10 +309,10 @@ public sealed class DatastoreGrainDurabilityTests
     /// of a non-empty state (incl. boxed-JsonElement caveat context written BEFORE the snapshot boundary, so
     /// it can only survive through the snapshot), the compaction loop, and replay-from-compacted-snapshot.
     /// </summary>
-    [SkippableFact]
+    [Fact]
     public async Task GrainState_Survives_Reactivation_AcrossSnapshotCompaction()
     {
-        Skip.IfNot(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
+        Assert.SkipUnless(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
 
         const int commits = 70; // > SnapshotInterval (64): forces at least one snapshot + compaction.
         long writtenHead;
@@ -333,7 +333,7 @@ public sealed class DatastoreGrainDurabilityTests
                         new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis),
                         caveat: new ContextualizedCaveat("is_active", caveatContext)),
                     UpdateOperation.Create),
-            }));
+            }), cancellationToken: TestContext.Current.CancellationToken);
 
             // Commits 1..68: one relationship each, crossing the snapshot boundary.
             long last = 0;
@@ -346,7 +346,7 @@ public sealed class DatastoreGrainDurabilityTests
                             new ObjectAndRelation("doc", $"r{i}", "viewer"),
                             new ObjectAndRelation("user", $"u{i}", CoreConstants.Ellipsis)),
                         UpdateOperation.Create),
-                }));
+                }), cancellationToken: TestContext.Current.CancellationToken);
                 last = ((TimestampRevision)rev).TimestampNanosSinceEpoch;
             }
             writtenHead = last;
@@ -362,12 +362,12 @@ public sealed class DatastoreGrainDurabilityTests
         {
             var dsB = Datastore(clusterB);
 
-            var head = await dsB.HeadRevision();
+            var head = await dsB.HeadRevision(TestContext.Current.CancellationToken);
             Assert.Equal(writtenHead, ((TimestampRevision)head.Revision).TimestampNanosSinceEpoch);
 
             var reader = dsB.SnapshotReader(head.Revision);
             var rels = new List<Relationship>();
-            await foreach (var rel in reader.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" }))
+            await foreach (var rel in reader.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" }, TestContext.Current.CancellationToken))
                 rels.Add(rel);
             Assert.Equal(commits, rels.Count); // all relationships survived snapshot+compaction
 
@@ -395,10 +395,10 @@ public sealed class DatastoreGrainDurabilityTests
     /// zero relationships — so the head-equality, GcFloor-equality, and live-row assertions below are
     /// exactly what makes this test FAIL LOUDLY on real data loss rather than silently pass.
     /// </remarks>
-    [SkippableFact]
+    [Fact]
     public async Task GcFloor_And_CollectedState_Survive_TrueReactivation_FromPostgres()
     {
-        Skip.IfNot(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
+        Assert.SkipUnless(_fixture.Available, _fixture.SkipReason ?? "Postgres fixture unavailable");
 
         long writtenHead;
         long writtenFloor;
@@ -421,7 +421,7 @@ public sealed class DatastoreGrainDurabilityTests
                         new ObjectAndRelation("doc", "alive", "viewer"),
                         new ObjectAndRelation("user", "bob", CoreConstants.Ellipsis)),
                     UpdateOperation.Create),
-            }));
+            }), cancellationToken: TestContext.Current.CancellationToken);
 
             await dsA.ReadWriteTx(tx => tx.WriteRelationships(new[]
             {
@@ -430,13 +430,13 @@ public sealed class DatastoreGrainDurabilityTests
                         new ObjectAndRelation("doc", "dead", "viewer"),
                         new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis)),
                     UpdateOperation.Delete),
-            }));
+            }), cancellationToken: TestContext.Current.CancellationToken);
 
             var floor = await grainA.RunGc();
             Assert.NotNull(floor);
             writtenFloor = floor!.Value;
 
-            var head = await dsA.HeadRevision();
+            var head = await dsA.HeadRevision(TestContext.Current.CancellationToken);
             writtenHead = ((TimestampRevision)head.Revision).TimestampNanosSinceEpoch;
 
             // Collected in cluster A itself, before any reactivation.
@@ -457,7 +457,7 @@ public sealed class DatastoreGrainDurabilityTests
             var dsB = Datastore(clusterB);
             var grainB = GcGrain(clusterB);
 
-            var head = await dsB.HeadRevision();
+            var head = await dsB.HeadRevision(TestContext.Current.CancellationToken);
             Assert.Equal(writtenHead, ((TimestampRevision)head.Revision).TimestampNanosSinceEpoch);
 
             var stateB = await grainB.ReadState();
@@ -465,7 +465,7 @@ public sealed class DatastoreGrainDurabilityTests
 
             var reader = dsB.SnapshotReader(head.Revision);
             var rels = new List<Relationship>();
-            await foreach (var rel in reader.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" }))
+            await foreach (var rel in reader.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" }, TestContext.Current.CancellationToken))
                 rels.Add(rel);
 
             Assert.Single(rels); // "dead" stayed collected across reactivation; only "alive" survives
@@ -475,7 +475,7 @@ public sealed class DatastoreGrainDurabilityTests
             await Assert.ThrowsAsync<RevisionNotFoundException>(async () =>
             {
                 var stale = dsB.SnapshotReader(new TimestampRevision(writtenFloor - 1));
-                await foreach (var _ in stale.QueryRelationships(new RelationshipsFilter()))
+                await foreach (var _ in stale.QueryRelationships(new RelationshipsFilter(), TestContext.Current.CancellationToken))
                 {
                 }
             });

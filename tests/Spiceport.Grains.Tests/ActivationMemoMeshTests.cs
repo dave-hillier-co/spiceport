@@ -84,13 +84,13 @@ public class ActivationMemoMeshTests
                     Resource("document", "readme", "viewer"),
                     Subject("alice")),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         var (grain, _) = await ResolveGrain(
             cluster, Resource("document", "readme", "view"), Subject("alice"));
 
-        using var ct1 = new CancellationTokenSource();
-        using var ct2 = new CancellationTokenSource();
+        using var ct1 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var ct2 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         var before = cluster.MetricsSnapshot();
         SetDispatchContext(50);
@@ -143,13 +143,13 @@ public class ActivationMemoMeshTests
                     Subject("alice"),
                     new ContextualizedCaveat("over_age", new Dictionary<string, object?> { ["min_age"] = 18 })),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         var (grain, _) = await ResolveGrain(
             cluster, Resource("document", "doc1", "view"), Subject("alice"));
 
-        using var ct1 = new CancellationTokenSource();
-        using var ct2 = new CancellationTokenSource();
+        using var ct1 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var ct2 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         var before = cluster.MetricsSnapshot();
         SetDispatchContext(50);
@@ -210,14 +210,14 @@ public class ActivationMemoMeshTests
                 Resource("group", $"g{depth - 1}", "direct_member"),
                 Subject("u")),
             UpdateOperation.Create));
-        await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(updates));
+        await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(updates), cancellationToken: TestContext.Current.CancellationToken);
 
         var (grain, _) = await ResolveGrain(
             cluster, Resource("group", "g0", "member"), Subject("u"));
 
         // Prime the memo with a generous budget so it genuinely completes and records the sub-problem's
         // real DepthRequired (D).
-        using var ctPrime = new CancellationTokenSource();
+        using var ctPrime = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         SetDispatchContext(1_000);
         var primed = await grain.DispatchCheck(ctPrime.Token);
         Assert.True(primed.Member);
@@ -226,7 +226,7 @@ public class ActivationMemoMeshTests
 
         // Served: a budget exactly equal to what the memo required is sufficient (DepthRemaining >=
         // DepthRequired), so the memo answers without touching the datastore/graph again.
-        using var ctServed = new CancellationTokenSource();
+        using var ctServed = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var beforeServed = cluster.MetricsSnapshot();
         SetDispatchContext(required);
         var served = await grain.DispatchCheck(ctServed.Token);
@@ -238,7 +238,7 @@ public class ActivationMemoMeshTests
         // the tighter budget — proven by the recompute legitimately exhausting depth and throwing
         // MaxDepthExceededException (the memo, had it been (wrongly) served, would have returned
         // successfully instead).
-        using var ctTight = new CancellationTokenSource();
+        using var ctTight = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var beforeTight = cluster.MetricsSnapshot();
         SetDispatchContext(required - 1);
         await Assert.ThrowsAsync<MaxDepthExceededException>(
@@ -272,7 +272,7 @@ public class ActivationMemoMeshTests
                     Resource("document", "doc2", "viewer"),
                     Subject("alice")),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         var (grain, _) = await ResolveGrain(
             cluster, Resource("document", "doc1", "view"), Subject("alice"));
@@ -284,7 +284,7 @@ public class ActivationMemoMeshTests
         var seeded = ImmutableHashSet<VisitKey>.Empty.Add(
             VisitKey.Of(Resource("document", "doc2", "view"), Subject("alice")));
 
-        using var ct1 = new CancellationTokenSource();
+        using var ct1 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var before = cluster.MetricsSnapshot();
         SetDispatchContext(50, seeded);
         var first = await grain.DispatchCheck(ct1.Token);
@@ -306,7 +306,7 @@ public class ActivationMemoMeshTests
         // call (their OWN replies were computed with CycleCut = false, since the force-tag is applied only
         // to what OrleansDispatcher hands back to the CALLER, never to a callee's own memo decision), so
         // both are served from their own memos (two hits) without re-touching doc2/viewer at all.
-        using var ct2 = new CancellationTokenSource();
+        using var ct2 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         SetDispatchContext(50);
         var second = await grain.DispatchCheck(ct2.Token);
         var afterSecond = cluster.MetricsSnapshot();
@@ -331,7 +331,7 @@ public class ActivationMemoMeshTests
                     Resource("document", "readme", "viewer"),
                     Subject("alice")),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         var checker = cluster.Checker;
         var subject = new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis);
@@ -379,14 +379,14 @@ public class ActivationMemoMeshTests
                     Resource("document", "readme", "viewer"),
                     Subject("alice")),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         var (grain, _) = await ResolveGrain(
             cluster, Resource("document", "readme", "view"), Subject("alice"));
 
         cluster.ResetMetrics();
-        using var ct1 = new CancellationTokenSource();
-        using var ct2 = new CancellationTokenSource();
+        using var ct1 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var ct2 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         SetDispatchContext(50);
         var first = await grain.DispatchCheck(ct1.Token);
         SetDispatchContext(50);

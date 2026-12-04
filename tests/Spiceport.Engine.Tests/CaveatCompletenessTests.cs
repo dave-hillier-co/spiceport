@@ -59,14 +59,14 @@ public class CaveatCompletenessTests
         return new CheckEngine(compiled.Namespaces, compiled.Caveats);
     }
 
-    private static async Task<IDatastoreReader> Seed(params Relationship[] rels)
+    private static async Task<IDatastoreReader> Seed(CancellationToken cancellationToken, params Relationship[] rels)
     {
         var store = new ReferenceDatastore();
         var rev = await store.ReadWriteTx(async tx =>
         {
             var updates = rels.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList();
             await tx.WriteRelationships(updates);
-        });
+        }, cancellationToken: cancellationToken);
         return store.SnapshotReader(rev);
     }
 
@@ -90,14 +90,14 @@ public class CaveatCompletenessTests
         // alice is a caveated viewer (over_age) AND a caveated ip_viewer (ip_allowlist). With no request
         // context both caveats are undetermined, so the union must be Caveated and surface BOTH missing
         // fields. A short-circuit that returned after the first caveated branch would drop "user_ip".
-        var reader = await Seed(
+        var reader = await Seed(TestContext.Current.CancellationToken,
             Caveated("document", "doc1", "viewer", Onr("user", "alice"), "over_age",
                 new Dictionary<string, object?> { ["min_age"] = 18 }),
             Caveated("document", "doc1", "ip_viewer", Onr("user", "alice"), "ip_allowlist",
                 new Dictionary<string, object?> { ["cidr"] = "10.0.0.0/8" }));
         var engine = BuildEngine();
 
-        var result = await engine.Check(reader, "document", "doc1", "union_caveats", Onr("user", "alice"));
+        var result = await engine.Check(reader, "document", "doc1", "union_caveats", Onr("user", "alice"), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.Caveated, result.Verdict);
         Assert.Contains("age", result.MissingExprFields);
@@ -110,16 +110,14 @@ public class CaveatCompletenessTests
         // Same shape, but request context satisfies the over_age branch (age 21 >= 18). The union is then
         // definitely true regardless of the ip_allowlist branch, so the result is a plain Member: the
         // engine accumulated the caveat, then collapsed it with context.
-        var reader = await Seed(
+        var reader = await Seed(TestContext.Current.CancellationToken,
             Caveated("document", "doc1", "viewer", Onr("user", "alice"), "over_age",
                 new Dictionary<string, object?> { ["min_age"] = 18 }),
             Caveated("document", "doc1", "ip_viewer", Onr("user", "alice"), "ip_allowlist",
                 new Dictionary<string, object?> { ["cidr"] = "10.0.0.0/8" }));
         var engine = BuildEngine();
 
-        var result = await engine.Check(
-            reader, "document", "doc1", "union_caveats", Onr("user", "alice"),
-            caveatContext: new Dictionary<string, object?> { ["age"] = 21 });
+        var result = await engine.Check(reader, "document", "doc1", "union_caveats", Onr("user", "alice"), caveatContext: new Dictionary<string, object?> { ["age"] = 21 }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.Member, result.Verdict);
     }
@@ -130,14 +128,14 @@ public class CaveatCompletenessTests
         // alice is a caveated viewer (over_age, no context) AND a plain editor. The editor branch is a
         // definite member, so the union short-circuits to Member. Dropping the viewer caveat here is sound
         // because `caveatExpr OR definitely-true == true`; the verdict is Member, not Caveated.
-        var reader = await Seed(
+        var reader = await Seed(TestContext.Current.CancellationToken,
             Caveated("document", "doc1", "viewer", Onr("user", "alice"), "over_age",
                 new Dictionary<string, object?> { ["min_age"] = 18 }),
             Plain("document", "doc1", "editor", Onr("user", "alice")));
         var engine = BuildEngine();
 
         // No "age" supplied: were the viewer caveat NOT dropped, this would be Caveated.
-        var result = await engine.Check(reader, "document", "doc1", "caveat_or_definite", Onr("user", "alice"));
+        var result = await engine.Check(reader, "document", "doc1", "caveat_or_definite", Onr("user", "alice"), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.Member, result.Verdict);
         Assert.Empty(result.MissingExprFields);
@@ -150,7 +148,7 @@ public class CaveatCompletenessTests
         // group:g1, and alice holds both a caveated member (over_age) and a caveated guest (ip_allowlist).
         // The arrow sub-dispatch must gather BOTH caveats: an "any member found" short-circuit across the
         // nested union would drop one.
-        var reader = await Seed(
+        var reader = await Seed(TestContext.Current.CancellationToken,
             Plain("document", "doc1", "team", Onr("group", "g1")),
             Caveated("group", "g1", "member", Onr("user", "alice"), "over_age",
                 new Dictionary<string, object?> { ["min_age"] = 18 }),
@@ -158,7 +156,7 @@ public class CaveatCompletenessTests
                 new Dictionary<string, object?> { ["cidr"] = "10.0.0.0/8" }));
         var engine = BuildEngine();
 
-        var result = await engine.Check(reader, "document", "doc1", "via_team", Onr("user", "alice"));
+        var result = await engine.Check(reader, "document", "doc1", "via_team", Onr("user", "alice"), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.Caveated, result.Verdict);
         Assert.Contains("age", result.MissingExprFields);

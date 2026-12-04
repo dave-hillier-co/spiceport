@@ -59,10 +59,10 @@ public class ColdStartTests
         Assert.True(cluster.AllSiloServices.Count >= 2, "gate needs a non-primary silo to check from");
         var checker = cluster.AllSiloServices[1].GetRequiredService<IPermissionChecker>();
 
-        var member = await checker.Check("doc", "spec", "view", User("alice"), caveatContext: null);
+        var member = await checker.Check("doc", "spec", "view", User("alice"), caveatContext: null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.Member, member.Verdict);
 
-        var stranger = await checker.Check("doc", "spec", "view", User("mallory"), caveatContext: null);
+        var stranger = await checker.Check("doc", "spec", "view", User("mallory"), caveatContext: null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.NotMember, stranger.Verdict);
 
         // Tripwire: no retired projection component type may exist in the Server assembly. The probe
@@ -108,16 +108,11 @@ public class ColdStartTests
 
         await using var cluster = await MeshTestCluster.CreateAsync(file.SchemaText);
         await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(
-            file.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList()));
+            file.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList()), cancellationToken: TestContext.Current.CancellationToken);
 
         foreach (var assertion in file.Assertions)
         {
-            var result = await cluster.Checker.Check(
-                assertion.Resource.ObjectType,
-                assertion.Resource.ObjectId,
-                assertion.Resource.Relation,
-                assertion.Subject,
-                assertion.CaveatContext);
+            var result = await cluster.Checker.Check(assertion.Resource.ObjectType, assertion.Resource.ObjectId, assertion.Resource.Relation, assertion.Subject, assertion.CaveatContext, ct: TestContext.Current.CancellationToken);
             Assert.Equal(assertion.ExpectedMembership, result.Verdict);
         }
 
@@ -136,7 +131,7 @@ public class ColdStartTests
             .Count();
         var bound = 2 * distinctObjects;
 
-        var stats = await cluster.GrainFactory.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics();
+        var stats = await cluster.GrainFactory.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics(null, null, TestContext.Current.CancellationToken);
         var shardActivations = stats.Count(s =>
             s.GrainType.ToString()!.Contains("graphshardgrain", StringComparison.OrdinalIgnoreCase));
 

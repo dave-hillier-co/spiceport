@@ -39,9 +39,9 @@ public class Stage4LeopardMeshTests
     private static ObjectAndRelation Onr(string type, string id, string relation = CoreConstants.Ellipsis) =>
         new(type, id, relation);
 
-    private static async Task Seed(MeshTestCluster cluster, params Relationship[] rels) =>
+    private static async Task Seed(CancellationToken cancellationToken, MeshTestCluster cluster, params Relationship[] rels) =>
         await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(
-            rels.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList()));
+            rels.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList()), cancellationToken: cancellationToken);
 
     /// <summary>The index-OFF engine's answer over the same pinned snapshot the grain would use.</summary>
     private static async Task<SortedSet<string>> EngineResources(
@@ -92,7 +92,7 @@ public class Stage4LeopardMeshTests
     public async Task IndexedLookupResources_EqualsLiveEngine_AcrossNestedGroups()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(NestedSchema, useMembershipWalk: true);
-        await Seed(cluster,
+        await Seed(TestContext.Current.CancellationToken, cluster,
             Rel("group", "g1", "member", Onr("user", "alice")),
             Rel("group", "g2", "member", Onr("group", "g1", "member")),
             Rel("group", "g3", "member", Onr("group", "g2", "member")),
@@ -128,7 +128,7 @@ public class Stage4LeopardMeshTests
     public async Task SchemaSwap_InvalidatesOldHashIndex_AndStaysCorrect()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(FlatGroupSchema, useMembershipWalk: true);
-        await Seed(cluster,
+        await Seed(TestContext.Current.CancellationToken, cluster,
             Rel("group", "g1", "member", Onr("user", "alice")),
             Rel("document", "d1", "viewer", Onr("group", "g1", "member")));
 
@@ -169,7 +169,7 @@ public class Stage4LeopardMeshTests
         // revision. A walk over a reader pinned to that EXACT revision has no such window — this is its
         // trivial case, not a special one.
         await using var cluster = await MeshTestCluster.CreateAsync(DeleteHeavySchema, useMembershipWalk: true);
-        await Seed(cluster,
+        await Seed(TestContext.Current.CancellationToken, cluster,
             Rel("group", "g1", "member", Onr("user", "alice")),
             Rel("group", "g2", "member", Onr("group", "g1", "member")),
             Rel("group", "g3", "member", Onr("group", "g2", "member")),
@@ -187,7 +187,7 @@ public class Stage4LeopardMeshTests
         await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships([
             new RelationshipUpdate(
                 Rel("group", "g2", "member", Onr("group", "g1", "member")), UpdateOperation.Delete),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         // At the post-delete revision, d1 (and any resource reachable only through the severed subtree)
         // must be excluded immediately — no fold lag, because the walk reads a fresh pinned snapshot.
@@ -203,13 +203,11 @@ public class Stage4LeopardMeshTests
         Assert.DoesNotContain("g3", groups);
 
         // And the head-pinned engine agrees with the head-pinned grain result (walked == live at head).
-        var head = await cluster.Datastore.HeadRevision();
+        var head = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         var schema = cluster.SchemaProvider.Current;
         var engine = new LookupResourcesEngine(schema.Namespaces, schema.Caveats);
         var liveAtHead = new SortedSet<string>(StringComparer.Ordinal);
-        await foreach (var f in engine.LookupResources(
-            cluster.Datastore.SnapshotReader(head.Revision), "user", "alice", CoreConstants.Ellipsis,
-            "document", "view", coveredCandidateIds: null))
+        await foreach (var f in engine.LookupResources(cluster.Datastore.SnapshotReader(head.Revision), "user", "alice", CoreConstants.Ellipsis, "document", "view", coveredCandidateIds: null, cancellationToken: TestContext.Current.CancellationToken))
             liveAtHead.Add(f.ResourceId);
         Assert.Equal(liveAtHead, after);
     }

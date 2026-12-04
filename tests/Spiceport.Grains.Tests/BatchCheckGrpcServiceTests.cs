@@ -81,7 +81,7 @@ public class BatchCheckGrpcServiceTests
                 new ObjectAndRelation("document", "doc0", "restricted"),
                 new ObjectAndRelation("group", "eng", CoreConstants.Ellipsis),
                 new CoreContextualizedCaveat("allow_region")), UpdateOperation.Touch),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         var euContext = new Struct { Fields = { ["region"] = Value.ForString("eu") } };
 

@@ -75,8 +75,8 @@ public class ReverseConsistencyCrossCheckTests
                     // exactly where SpiceDB's own consistency tests operate.
                     foreach (var subjectType in ctx.TerminalSubjectTypes)
                     {
-                        var found = await Collect(ctx.LookupSubjects.LookupSubjects(
-                            ctx.Reader, resource, subjectType, CoreConstants.Ellipsis));
+                        var found = await Collect(TestContext.Current.CancellationToken, ctx.LookupSubjects.LookupSubjects(
+                            ctx.Reader, resource, subjectType, CoreConstants.Ellipsis, cancellationToken: TestContext.Current.CancellationToken));
 
                         await AssertLookupSubjectsAgrees(ctx, resource, subjectType, CoreConstants.Ellipsis, found);
                     }
@@ -104,13 +104,13 @@ public class ReverseConsistencyCrossCheckTests
                 {
                     foreach (var relation in resNs.Relations)
                     {
-                        var found = await Collect(ctx.LookupResources.LookupResources(
+                        var found = await Collect(TestContext.Current.CancellationToken, ctx.LookupResources.LookupResources(
                             ctx.Reader,
                             subjectType,
                             subjectId,
                             subjectRelation,
                             resNs.Name,
-                            relation.Name));
+                            relation.Name, cancellationToken: TestContext.Current.CancellationToken));
 
                         var foundIds = found.Select(f => f.ResourceId).ToHashSet(StringComparer.Ordinal);
                         var subject = new ObjectAndRelation(subjectType, subjectId, subjectRelation);
@@ -123,7 +123,7 @@ public class ReverseConsistencyCrossCheckTests
                         foreach (var f in found)
                         {
                             var verdict = (await ctx.Check.Check(
-                                ctx.Reader, resNs.Name, f.ResourceId, relation.Name, subject)).Verdict;
+                                ctx.Reader, resNs.Name, f.ResourceId, relation.Name, subject, cancellationToken: TestContext.Current.CancellationToken)).Verdict;
                             if (f.Membership == Membership.Member)
                             {
                                 Assert.True(
@@ -149,7 +149,7 @@ public class ReverseConsistencyCrossCheckTests
                             }
 
                             var verdict = (await ctx.Check.Check(
-                                ctx.Reader, resNs.Name, resourceId, relation.Name, subject)).Verdict;
+                                ctx.Reader, resNs.Name, resourceId, relation.Name, subject, cancellationToken: TestContext.Current.CancellationToken)).Verdict;
                             Assert.True(
                                 verdict == Membership.NotMember,
                                 $"{fileName}: LookupResources did NOT return {resNs.Name}:{resourceId}#{relation.Name} " +
@@ -179,7 +179,7 @@ public class ReverseConsistencyCrossCheckTests
                     var resource = new ObjectAndRelation(ns.Name, resourceId, relation.Name);
 
                     var tree = await ctx.Expand.ExpandPermissionTree(
-                        ctx.Reader, resource, ExpandMode.Recursive);
+                        ctx.Reader, resource, ExpandMode.Recursive, cancellationToken: TestContext.Current.CancellationToken);
 
                     var flattened = FlattenTerminalSubjects(tree);
 
@@ -198,7 +198,7 @@ public class ReverseConsistencyCrossCheckTests
                             continue; // wildcard / caveated fidelity is covered by the LookupSubjects cross-check
                         }
 
-                        var verdict = (await ctx.Check.Check(ctx.Reader, resource, subject)).Verdict;
+                        var verdict = (await ctx.Check.Check(ctx.Reader, resource, subject, cancellationToken: TestContext.Current.CancellationToken)).Verdict;
                         Assert.True(
                             verdict == Membership.Member,
                             $"{fileName}: ExpandTree({resource}) yielded unconditional subject {subject}, but Check says {verdict}");
@@ -385,7 +385,7 @@ public class ReverseConsistencyCrossCheckTests
         var compiled = SchemaCompiler.CompileSchema(file.SchemaText);
 
         var store = new ReferenceDatastore();
-        var rev = await LoadRelationships(store, file.Relationships);
+        var rev = await LoadRelationships(TestContext.Current.CancellationToken, store, file.Relationships);
         var reader = store.SnapshotReader(rev);
 
         // Universe of object ids per type: every id seen as a resource or a concrete subject,
@@ -450,13 +450,13 @@ public class ReverseConsistencyCrossCheckTests
         return set;
     }
 
-    private static async Task<IRevision> LoadRelationships(
+    private static async Task<IRevision> LoadRelationships(CancellationToken cancellationToken,
         ReferenceDatastore datastore,
         ImmutableList<Relationship> relationships)
     {
         if (relationships.Count == 0)
         {
-            var head = await datastore.HeadRevision();
+            var head = await datastore.HeadRevision(cancellationToken: cancellationToken);
             return head.Revision;
         }
 
@@ -464,13 +464,13 @@ public class ReverseConsistencyCrossCheckTests
             .Select(r => new RelationshipUpdate(r, UpdateOperation.Create))
             .ToList();
 
-        return await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates));
+        return await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates), cancellationToken: cancellationToken);
     }
 
-    private static async Task<List<T>> Collect<T>(IAsyncEnumerable<T> e)
+    private static async Task<List<T>> Collect<T>(CancellationToken cancellationToken, IAsyncEnumerable<T> e)
     {
         var list = new List<T>();
-        await foreach (var f in e)
+        await foreach (var f in e.WithCancellation(cancellationToken))
         {
             list.Add(f);
         }

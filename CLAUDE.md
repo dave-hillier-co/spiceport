@@ -25,6 +25,17 @@ dotnet test tests/Spiceport.Conformance.Tests  # the SpiceDB conformance corpus 
 ```
 
 - Target framework is `net10.0`; nullable + implicit usings are ON (see `Directory.Build.props`).
+- NuGet versions are managed centrally in root `Directory.Packages.props` (CPM); keep project
+  `PackageReference` items versionless and update shared versions in the central file.
+- Keep .NET platform packages and Npgsql on stable 10.x versions and Orleans on 10.4.2;
+  do not introduce 11.x packages. `global.json` keeps SDK selection on stable .NET 10.
+- Tests use `xunit.v3.mtp-off` with VSTest. Use `ValueTask` for `IAsyncLifetime` methods and
+  built-in `Assert.SkipWhen` / `Assert.SkipUnless` for dynamic skips (no `Xunit.SkippableFact`).
+- `hosting/Spiceport.AppHost` uses Aspire 17.0.1 and needs the matching CLI bundle to build.
+  It runs PostgreSQL, the one-shot storage initializer, then the API. Keep the canonical Orleans
+  SQL scripts in `hosting/Spiceport.StorageInitializer/Sql`; durability tests link the same files.
+- AppHost smoke checks are attended manual runs with explicit `aspire stop` cleanup, not CI/tests.
+  `Spiceport.Hosting.Tests` tests the initializer against Testcontainers without starting a web host.
 - **Use the dotnet CLI for package/reference/project changes** (`dotnet add package`,
   `dotnet add reference`, `dotnet sln add`). Do not hand-edit `<PackageReference>`/
   `<ProjectReference>` items. Editing build items like `<Protobuf>` is fine.
@@ -136,6 +147,12 @@ dotnet test tests/Spiceport.Conformance.Tests  # the SpiceDB conformance corpus 
   standing: attended and manual, never invoked from tests/.
 - Cluster-using tests share a non-parallel xUnit collection (the test cluster passes schema via
   a process-wide static).
+- Pass `TestContext.Current.CancellationToken` into cancellable test operations. Test helpers take
+  and propagate an explicit token; link per-test timeout/manual-cancellation sources to the test token.
+  Keep teardown independent of test cancellation so clusters and containers are always disposed.
+- `CS0612`, `CS8600`, `CS8602`, `xUnit1026`, `xUnit1051` and `xUnit2012` are build errors.
+  Retain deprecated authzed wire fields/RPC aliases needed for client compatibility; suppress `CS0612`
+  only around those intentional accesses with an explanation, never across an entire project.
 
 ## Protos
 

@@ -8,7 +8,6 @@ using Spiceport.Core;
 using Spiceport.Engine;
 using Spiceport.Grains;
 using Spiceport.Grains.Tests;
-using Xunit.Abstractions;
 using V1 = Authzed.Api.V1;
 using CoreRelationship = Spiceport.Core.Relationship;
 using CoreRelationshipUpdate = Spiceport.Core.RelationshipUpdate;
@@ -94,12 +93,12 @@ public sealed class CorpusDifferentialTests
         }
     }
 
-    [SkippableTheory]
+    [Theory]
     [MemberData(nameof(CorpusFiles))]
     public async Task Corpus_file_agrees_with_real_SpiceDB(string fileName)
     {
-        Skip.IfNot(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
-        Skip.If(SkippedFiles.TryGetValue(fileName, out var skipReason), $"{fileName}: {skipReason}");
+        Assert.SkipUnless(_spiceDb.Available, _spiceDb.SkipReason ?? "Docker/SpiceDB container unavailable");
+        Assert.SkipWhen(SkippedFiles.TryGetValue(fileName, out var skipReason), $"{fileName}: {skipReason}");
 
         var path = Path.Combine(AppContext.BaseDirectory, "TestData", fileName);
         var file = ValidationFileLoader.LoadResolved(path);
@@ -138,6 +137,9 @@ public sealed class CorpusDifferentialTests
                 }
             }
 
+            // SpiceDB rejects changing the parameter set of an existing caveat even after its tuples
+            // are removed. Clear the old catalog so files can independently reuse caveat names.
+            await spiceDbClient.WriteSchemaAsync(new V1::WriteSchemaRequest { Schema = "definition spiceport_test_reset {}" });
             await spiceDbClient.WriteSchemaAsync(new V1::WriteSchemaRequest { Schema = file.SchemaText });
             await WriteRelationshipsAsync(spiceDbClient, cluster, file.Relationships);
 

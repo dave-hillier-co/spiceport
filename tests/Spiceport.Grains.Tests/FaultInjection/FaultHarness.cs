@@ -73,8 +73,9 @@ public static class FaultHarness
     private static readonly string[] Users = ["u0", "u1", "u2", "u3", "u4"];
     private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(30);
 
-    public static async Task<FaultHarnessRun> RunAsync(FaultHarnessOptions options)
+    public static async Task<FaultHarnessRun> RunAsync(FaultHarnessOptions options, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         StorageFaults.Reset();
         SharedMemoryGrainStorage.Reset();
         StorageFaults.LoseShardWrites = options.LoseShardWrites;
@@ -82,10 +83,11 @@ public static class FaultHarness
         var builder = new TestClusterBuilder(initialSilosCount: (short)options.Silos);
         builder.AddSiloBuilderConfigurator<HarnessSiloConfigurator>();
         var cluster = builder.Build();
-        await cluster.DeployAsync();
         try
         {
-            var run = new Run(options, cluster);
+            await cluster.DeployAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+            var run = new Run(options, cluster, cancellationToken);
             await run.Execute();
             return new FaultHarnessRun(
                 run.Trace, StorageFaults.InjectedSequencerFaults, StorageFaults.InjectedShardFaults,
@@ -93,13 +95,14 @@ public static class FaultHarness
         }
         finally
         {
+            // Teardown must run to completion even when the test cancellation token has fired.
             StorageFaults.Reset();
             await cluster.DisposeAsync();
             SharedMemoryGrainStorage.Reset();
         }
     }
 
-    private sealed class Run(FaultHarnessOptions options, TestCluster cluster)
+    private sealed class Run(FaultHarnessOptions options, TestCluster cluster, CancellationToken cancellationToken)
     {
         private readonly Random _rng = new(options.Seed);
         private readonly ReferenceDatastore _reference = new();
@@ -119,7 +122,9 @@ public static class FaultHarness
 
         // Every call goes from inside the primary silo, which is never killed, as production callers do:
         // the external test client keeps a killed silo in its gateway list for a while.
-        private IServiceProvider PrimaryServices => ((InProcessSiloHandle)cluster.Primary).SiloHost.Services;
+        private IServiceProvider PrimaryServices => cluster.Primary is InProcessSiloHandle primary
+            ? primary.SiloHost.Services
+            : throw new InvalidOperationException("The fault harness requires a running in-process primary silo.");
 
         private IGrainFactory Grains => PrimaryServices.GetRequiredService<IGrainFactory>();
 
@@ -278,7 +283,7 @@ public static class FaultHarness
                     if (DateTime.UtcNow > migrateBy)
                         Diverge("the sequencer did not migrate onto the silo chosen to kill");
                     await Call(Sequencer.GetHead());
-                    await Task.Delay(50);
+                    await Task.Delay(50, cancellationToken);
                 }
             }
 
@@ -294,12 +299,12 @@ public static class FaultHarness
             {
                 try
                 {
-                    await Sequencer.GetHead().WaitAsync(TimeSpan.FromSeconds(5));
+                    await Sequencer.GetHead().WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
                     return;
                 }
-                catch (Exception) when (DateTime.UtcNow < deadline)
+                catch (Exception) when (!cancellationToken.IsCancellationRequested && DateTime.UtcNow < deadline)
                 {
-                    await Task.Delay(100);
+                    await Task.Delay(100, cancellationToken);
                 }
             }
         }
@@ -439,8 +444,8 @@ public static class FaultHarness
             var revision = _revisions[revisionIndex];
             if (revision < _gcFloor)
                 return; // collected: the floor no longer serves this revision
-            var actual = await Call(Collect(query(Datastore.SnapshotReader(new TimestampRevision(revision)))));
-            var expected = await Collect(query(_reference.SnapshotReader(_referenceAt[revision])));
+            var actual = await Call(Collect(query(Datastore.SnapshotReader(new TimestampRevision(revision))), cancellationToken));
+            var expected = await Collect(query(_reference.SnapshotReader(_referenceAt[revision])), cancellationToken);
             if (!actual.SequenceEqual(expected))
             {
                 Diverge($"{what} at committed revision #{revisionIndex}: mesh [{string.Join(", ", actual)}], " +
@@ -448,10 +453,10 @@ public static class FaultHarness
             }
         }
 
-        private static async Task<List<string>> Collect(IAsyncEnumerable<Relationship> rows)
+        private static async Task<List<string>> Collect(IAsyncEnumerable<Relationship> rows, CancellationToken cancellationToken)
         {
             var result = new List<string>();
-            await foreach (var row in rows)
+            await foreach (var row in rows.WithCancellation(cancellationToken))
                 result.Add(row.ToString());
             result.Sort(StringComparer.Ordinal);
             return result;
@@ -546,7 +551,7 @@ public static class FaultHarness
         {
             try
             {
-                return await task.WaitAsync(CallTimeout);
+                return await task.WaitAsync(CallTimeout, cancellationToken);
             }
             catch (TimeoutException)
             {
@@ -559,7 +564,7 @@ public static class FaultHarness
         {
             try
             {
-                await task.WaitAsync(CallTimeout);
+                await task.WaitAsync(CallTimeout, cancellationToken);
             }
             catch (TimeoutException)
             {

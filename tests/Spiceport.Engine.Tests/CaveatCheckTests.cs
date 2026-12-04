@@ -42,14 +42,14 @@ public class CaveatCheckTests
         return new CheckEngine(compiled.Namespaces, compiled.Caveats);
     }
 
-    private static async Task<IDatastoreReader> Seed(params Relationship[] rels)
+    private static async Task<IDatastoreReader> Seed(CancellationToken cancellationToken, params Relationship[] rels)
     {
         var store = new ReferenceDatastore();
         var rev = await store.ReadWriteTx(async tx =>
         {
             var updates = rels.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList();
             await tx.WriteRelationships(updates);
-        });
+        }, cancellationToken: cancellationToken);
         return store.SnapshotReader(rev);
     }
 
@@ -69,14 +69,12 @@ public class CaveatCheckTests
     [Fact]
     public async Task Caveat_True_WithRequestContext_IsMember()
     {
-        var reader = await Seed(
+        var reader = await Seed(TestContext.Current.CancellationToken,
             Caveated("document", "doc1", "viewer", Onr("user", "alice"), "over_age",
                 new Dictionary<string, object?> { ["min_age"] = 18 }));
         var engine = BuildEngine(CaveatSchema);
 
-        var result = await engine.Check(
-            reader, "document", "doc1", "view", Onr("user", "alice"),
-            caveatContext: new Dictionary<string, object?> { ["age"] = 21 });
+        var result = await engine.Check(reader, "document", "doc1", "view", Onr("user", "alice"), caveatContext: new Dictionary<string, object?> { ["age"] = 21 }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.Member, result.Verdict);
     }
@@ -84,14 +82,12 @@ public class CaveatCheckTests
     [Fact]
     public async Task Caveat_False_WithRequestContext_IsNotMember()
     {
-        var reader = await Seed(
+        var reader = await Seed(TestContext.Current.CancellationToken,
             Caveated("document", "doc1", "viewer", Onr("user", "alice"), "over_age",
                 new Dictionary<string, object?> { ["min_age"] = 18 }));
         var engine = BuildEngine(CaveatSchema);
 
-        var result = await engine.Check(
-            reader, "document", "doc1", "view", Onr("user", "alice"),
-            caveatContext: new Dictionary<string, object?> { ["age"] = 16 });
+        var result = await engine.Check(reader, "document", "doc1", "view", Onr("user", "alice"), caveatContext: new Dictionary<string, object?> { ["age"] = 16 }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.NotMember, result.Verdict);
     }
@@ -99,13 +95,13 @@ public class CaveatCheckTests
     [Fact]
     public async Task Caveat_MissingContext_IsCaveated_WithMissingFields()
     {
-        var reader = await Seed(
+        var reader = await Seed(TestContext.Current.CancellationToken,
             Caveated("document", "doc1", "viewer", Onr("user", "alice"), "over_age",
                 new Dictionary<string, object?> { ["min_age"] = 18 }));
         var engine = BuildEngine(CaveatSchema);
 
         // No "age" supplied at request time and none on the tuple.
-        var result = await engine.Check(reader, "document", "doc1", "view", Onr("user", "alice"));
+        var result = await engine.Check(reader, "document", "doc1", "view", Onr("user", "alice"), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.Caveated, result.Verdict);
         Assert.Contains("age", result.MissingExprFields);
@@ -117,14 +113,12 @@ public class CaveatCheckTests
         // SpiceDB precedence: context written on the relationship takes priority over context
         // supplied at check time. Relationship pins min_age=99; the request's min_age=18 is
         // ignored, so age=21 >= 99 is false -> not a member.
-        var reader = await Seed(
+        var reader = await Seed(TestContext.Current.CancellationToken,
             Caveated("document", "doc1", "viewer", Onr("user", "alice"), "over_age",
                 new Dictionary<string, object?> { ["min_age"] = 99 }));
         var engine = BuildEngine(CaveatSchema);
 
-        var result = await engine.Check(
-            reader, "document", "doc1", "view", Onr("user", "alice"),
-            caveatContext: new Dictionary<string, object?> { ["age"] = 21, ["min_age"] = 18 });
+        var result = await engine.Check(reader, "document", "doc1", "view", Onr("user", "alice"), caveatContext: new Dictionary<string, object?> { ["age"] = 21, ["min_age"] = 18 }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.NotMember, result.Verdict);
     }
@@ -132,14 +126,12 @@ public class CaveatCheckTests
     [Fact]
     public async Task Caveat_InCidr_InsideNetwork_IsMember()
     {
-        var reader = await Seed(
+        var reader = await Seed(TestContext.Current.CancellationToken,
             Caveated("document", "doc1", "ip_viewer", Onr("user", "alice"), "ip_allowlist",
                 new Dictionary<string, object?> { ["cidr"] = "10.0.0.0/8" }));
         var engine = BuildEngine(CaveatSchema);
 
-        var result = await engine.Check(
-            reader, "document", "doc1", "ip_view", Onr("user", "alice"),
-            caveatContext: new Dictionary<string, object?> { ["user_ip"] = "10.1.2.3" });
+        var result = await engine.Check(reader, "document", "doc1", "ip_view", Onr("user", "alice"), caveatContext: new Dictionary<string, object?> { ["user_ip"] = "10.1.2.3" }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.Member, result.Verdict);
     }
@@ -147,14 +139,12 @@ public class CaveatCheckTests
     [Fact]
     public async Task Caveat_InCidr_OutsideNetwork_IsNotMember()
     {
-        var reader = await Seed(
+        var reader = await Seed(TestContext.Current.CancellationToken,
             Caveated("document", "doc1", "ip_viewer", Onr("user", "alice"), "ip_allowlist",
                 new Dictionary<string, object?> { ["cidr"] = "10.0.0.0/8" }));
         var engine = BuildEngine(CaveatSchema);
 
-        var result = await engine.Check(
-            reader, "document", "doc1", "ip_view", Onr("user", "alice"),
-            caveatContext: new Dictionary<string, object?> { ["user_ip"] = "192.168.1.1" });
+        var result = await engine.Check(reader, "document", "doc1", "ip_view", Onr("user", "alice"), caveatContext: new Dictionary<string, object?> { ["user_ip"] = "192.168.1.1" }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.NotMember, result.Verdict);
     }
@@ -168,7 +158,7 @@ public class CaveatCheckTests
     [Fact]
     public async Task Expiration_NotYetExpired_PinnedClock_IsMember()
     {
-        var reader = await Seed(
+        var reader = await Seed(TestContext.Current.CancellationToken,
             Relationship.Create(
                 new ObjectAndRelation("document", "doc1", "viewer"),
                 Onr("user", "alice"),
@@ -176,9 +166,7 @@ public class CaveatCheckTests
         var engine = BuildEngine(ExpirationSchema);
 
         // now is before expiry -> relationship is live.
-        var result = await engine.Check(
-            reader, "document", "doc1", "view", Onr("user", "alice"),
-            evaluationTime: new DateTimeOffset(2030, 6, 1, 0, 0, 0, TimeSpan.Zero));
+        var result = await engine.Check(reader, "document", "doc1", "view", Onr("user", "alice"), evaluationTime: new DateTimeOffset(2030, 6, 1, 0, 0, 0, TimeSpan.Zero), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.Member, result.Verdict);
     }
@@ -186,7 +174,7 @@ public class CaveatCheckTests
     [Fact]
     public async Task Expiration_Expired_PinnedClock_IsNotMember()
     {
-        var reader = await Seed(
+        var reader = await Seed(TestContext.Current.CancellationToken,
             Relationship.Create(
                 new ObjectAndRelation("document", "doc1", "viewer"),
                 Onr("user", "alice"),
@@ -194,9 +182,7 @@ public class CaveatCheckTests
         var engine = BuildEngine(ExpirationSchema);
 
         // now is after expiry -> relationship is filtered (absent) by the engine clock.
-        var result = await engine.Check(
-            reader, "document", "doc1", "view", Onr("user", "alice"),
-            evaluationTime: new DateTimeOffset(2100, 6, 1, 0, 0, 0, TimeSpan.Zero));
+        var result = await engine.Check(reader, "document", "doc1", "view", Onr("user", "alice"), evaluationTime: new DateTimeOffset(2100, 6, 1, 0, 0, 0, TimeSpan.Zero), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.NotMember, result.Verdict);
     }

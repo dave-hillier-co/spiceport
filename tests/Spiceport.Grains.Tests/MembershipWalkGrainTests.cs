@@ -36,9 +36,9 @@ public class MembershipWalkGrainTests
     private static ObjectAndRelation Onr(string type, string id, string relation = CoreConstants.Ellipsis) =>
         new(type, id, relation);
 
-    private static async Task Seed(MeshTestCluster cluster, params Relationship[] rels) =>
+    private static async Task Seed(CancellationToken cancellationToken, MeshTestCluster cluster, params Relationship[] rels) =>
         await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(
-            rels.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList()));
+            rels.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList()), cancellationToken: cancellationToken);
 
     private static async Task<SortedSet<string>> GrainResources(
         MeshTestCluster cluster, string subjectType, string subjectId, string subjectRelation,
@@ -71,7 +71,7 @@ public class MembershipWalkGrainTests
     public async Task WarmActivation_ServesTheSecondIdenticalLookup_Identically()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(NestedSchema);
-        await Seed(cluster,
+        await Seed(TestContext.Current.CancellationToken, cluster,
             Rel("group", "g1", "member", Onr("user", "alice")),
             Rel("document", "d1", "viewer", Onr("group", "g1", "member")));
 
@@ -87,14 +87,14 @@ public class MembershipWalkGrainTests
     {
         await using var cluster = await MeshTestCluster.CreateAsync(NestedSchema);
         // group a member of b, b member of a: a genuine cycle in the stored data.
-        await Seed(cluster,
+        await Seed(TestContext.Current.CancellationToken, cluster,
             Rel("group", "a", "member", Onr("group", "b", "member")),
             Rel("group", "b", "member", Onr("group", "a", "member")),
             Rel("group", "a", "member", Onr("user", "alice")),
             Rel("document", "d1", "viewer", Onr("group", "b", "member")));
 
         var task = GrainResources(cluster, "user", "alice", CoreConstants.Ellipsis, "document", "view");
-        var completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(30)));
+        var completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(30), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Same(task, completed);
 
         var grainResult = await task;
@@ -107,17 +107,17 @@ public class MembershipWalkGrainTests
     public async Task CyclicMembershipData_CutsOnTheBackEdge_NotOnDepthExhaustion()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(NestedSchema);
-        await Seed(cluster,
+        await Seed(TestContext.Current.CancellationToken, cluster,
             Rel("group", "a", "member", Onr("group", "b", "member")),
             Rel("group", "b", "member", Onr("group", "a", "member")),
             Rel("group", "a", "member", Onr("user", "alice")));
 
-        var head = await cluster.Datastore.HeadRevision();
+        var head = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         var schemaHash = cluster.SchemaProvider.Current.SchemaHash;
         var key = MembershipWalkKey.Build("user", "alice", CoreConstants.Ellipsis, head.Revision.ToString(), schemaHash);
         var grain = cluster.GrainFactory.GetGrain<IMembershipWalkGrain>(key);
 
-        using var ct = new CancellationTokenSource();
+        using var ct = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var reply = await grain.GetContainingSet(
             new MembershipWalkArgs(Path: [], DepthRemaining: CheckEngine.DefaultMaxDepth), ct.Token);
 
@@ -134,16 +134,16 @@ public class MembershipWalkGrainTests
     public async Task DepthExhaustion_UnitLevel_ReportsIncomplete()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(NestedSchema);
-        await Seed(cluster,
+        await Seed(TestContext.Current.CancellationToken, cluster,
             Rel("group", "g1", "member", Onr("user", "alice")),
             Rel("group", "g2", "member", Onr("group", "g1", "member")));
 
-        var head = await cluster.Datastore.HeadRevision();
+        var head = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         var schemaHash = cluster.SchemaProvider.Current.SchemaHash;
         var key = MembershipWalkKey.Build("user", "alice", CoreConstants.Ellipsis, head.Revision.ToString(), schemaHash);
         var grain = cluster.GrainFactory.GetGrain<IMembershipWalkGrain>(key);
 
-        using var ct = new CancellationTokenSource();
+        using var ct = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         // Budget exhausted before it can recurse past alice's own direct parent (g1): the walk still returns
         // g1 as a direct-parent node, but marks the reply incomplete because it never explored beyond it.
         var reply = await grain.GetContainingSet(new MembershipWalkArgs(Path: [], DepthRemaining: 0), ct.Token);
@@ -174,7 +174,7 @@ public class MembershipWalkGrainTests
         for (var i = 1; i < chainLength; i++)
             rels.Add(Rel("group", $"g{i}", "member", Onr("group", $"g{i - 1}", "member")));
         rels.Add(Rel("document", "deep", "viewer", Onr("group", $"g{chainLength - 1}", "member")));
-        await Seed(cluster, rels.ToArray());
+        await Seed(TestContext.Current.CancellationToken, cluster, rels.ToArray());
 
         var grainResult = await GrainResources(cluster, "user", "alice", CoreConstants.Ellipsis, "document", "view");
         var engineResult = await EngineResources(cluster, "user", "alice", CoreConstants.Ellipsis, "document", "view");
@@ -188,7 +188,7 @@ public class MembershipWalkGrainTests
     public async Task Disabled_MembershipWalk_StillProducesCorrectResults()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(NestedSchema, useMembershipWalk: false);
-        await Seed(cluster,
+        await Seed(TestContext.Current.CancellationToken, cluster,
             Rel("group", "g1", "member", Onr("user", "alice")),
             Rel("group", "g2", "member", Onr("group", "g1", "member")),
             Rel("document", "d1", "viewer", Onr("group", "g2", "member")));

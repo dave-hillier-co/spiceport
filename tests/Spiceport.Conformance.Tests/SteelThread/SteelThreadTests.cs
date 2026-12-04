@@ -154,7 +154,8 @@ public class SteelThreadTests
 
     [Theory]
     [MemberData(nameof(AllOperations))]
-    public async Task SteelThread(string datafile, Case @case, Op op)
+    // Retain the case in theory data for descriptive test reports; execution uses its datafile and op.
+    public async Task SteelThread(string datafile, Case _, Op op)
     {
         var fixture = await Fixture.Load(datafile);
 

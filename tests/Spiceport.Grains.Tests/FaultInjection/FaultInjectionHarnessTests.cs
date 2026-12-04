@@ -19,7 +19,7 @@ public sealed class FaultInjectionHarnessTests
     public async Task A_lost_shard_write_is_reported_as_a_divergence()
     {
         var ex = await Assert.ThrowsAsync<FaultHarnessDivergenceException>(() =>
-            FaultHarness.RunAsync(new FaultHarnessOptions(Seed: 1, Steps: 30) { LoseShardWrites = true }));
+            FaultHarness.RunAsync(new FaultHarnessOptions(Seed: 1, Steps: 30) { LoseShardWrites = true }, TestContext.Current.CancellationToken));
 
         Assert.Contains("seed 1", ex.Message);
     }
@@ -28,7 +28,7 @@ public sealed class FaultInjectionHarnessTests
     [MemberData(nameof(Seeds))]
     public async Task Seeded_runs_agree_with_the_reference_under_injected_faults(int seed)
     {
-        var run = await FaultHarness.RunAsync(new FaultHarnessOptions(seed, Steps: 80));
+        var run = await FaultHarness.RunAsync(new FaultHarnessOptions(seed, Steps: 80), TestContext.Current.CancellationToken);
 
         // Every run must actually inject faults and recover from them, or it proves nothing.
         Assert.True(run.SequencerFaultsFired > 0, "no sequencer write failure fired");
@@ -53,7 +53,7 @@ public sealed class FaultInjectionHarnessTests
             Silos = 4,
             KillSilos = true,
             GcWindow = TimeSpan.FromMilliseconds(200),
-        });
+        }, TestContext.Current.CancellationToken);
 
         Assert.True(run.SilosKilled > 0, "no silo was killed");
         Assert.True(run.SequencerKills > 0, "no kill took the sequencer's activation down");
@@ -63,8 +63,8 @@ public sealed class FaultInjectionHarnessTests
     [Fact]
     public async Task A_seed_reproduces_its_run()
     {
-        var first = await FaultHarness.RunAsync(new FaultHarnessOptions(Seed: 3, Steps: 40));
-        var second = await FaultHarness.RunAsync(new FaultHarnessOptions(Seed: 3, Steps: 40));
+        var first = await FaultHarness.RunAsync(new FaultHarnessOptions(Seed: 3, Steps: 40), TestContext.Current.CancellationToken);
+        var second = await FaultHarness.RunAsync(new FaultHarnessOptions(Seed: 3, Steps: 40), TestContext.Current.CancellationToken);
 
         Assert.Equal(first.Trace, second.Trace);
     }

@@ -48,15 +48,13 @@ public class SameKeyCycleMeshTests
                     new ObjectAndRelation("group", "b", "member"),
                     new ObjectAndRelation("group", "a", "member")),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         // TIGHT timeout: a deadlock (the pre-B1/B2 behaviour) would hang here; the depth-bounded cycle
         // must complete (by throwing) well inside it.
-        var check = cluster.Checker.Check(
-            "group", "a", "member",
-            new ObjectAndRelation("user", "x", CoreConstants.Ellipsis), null);
+        var check = cluster.Checker.Check("group", "a", "member", new ObjectAndRelation("user", "x", CoreConstants.Ellipsis), null, ct: TestContext.Current.CancellationToken);
 
-        var completed = await Task.WhenAny(check, Task.Delay(TimeSpan.FromSeconds(20)));
+        var completed = await Task.WhenAny(check, Task.Delay(TimeSpan.FromSeconds(20), cancellationToken: TestContext.Current.CancellationToken));
         Assert.True(ReferenceEquals(completed, check),
             "The same-key cycle did not terminate within the timeout — the grain mesh deadlocked.");
 
@@ -86,11 +84,9 @@ public class SameKeyCycleMeshTests
                 new ObjectAndRelation("group", "g48", "member"),
                 new ObjectAndRelation("user", "x", CoreConstants.Ellipsis)),
             UpdateOperation.Create));
-        await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(updates));
+        await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(updates), cancellationToken: TestContext.Current.CancellationToken);
 
-        var result = await cluster.Checker.Check(
-            "group", "g0", "member",
-            new ObjectAndRelation("user", "x", CoreConstants.Ellipsis), null);
+        var result = await cluster.Checker.Check("group", "g0", "member", new ObjectAndRelation("user", "x", CoreConstants.Ellipsis), null, ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.Member, result.Verdict);
     }
@@ -127,20 +123,20 @@ public class SameKeyCycleMeshTests
         // The reference model: a plain in-process CheckEngine over a ReferenceDatastore, no grains, no visited-set wiring.
         var compiled = SchemaCompiler.CompileSchema(CycleSchema);
         var referenceStore = new ReferenceDatastore();
-        var referenceRevision = await referenceStore.ReadWriteTx(tx => tx.WriteRelationships(relationships));
+        var referenceRevision = await referenceStore.ReadWriteTx(tx => tx.WriteRelationships(relationships), cancellationToken: TestContext.Current.CancellationToken);
         var referenceReader = referenceStore.SnapshotReader(referenceRevision);
         var referenceEngine = new CheckEngine(compiled.Namespaces, compiled.Caveats);
 
         await Assert.ThrowsAsync<MaxDepthExceededException>(
-            () => referenceEngine.Check(referenceReader, "group", "a", "member", subject, caveatContext: null));
+            () => referenceEngine.Check(referenceReader, "group", "a", "member", subject, caveatContext: null, cancellationToken: TestContext.Current.CancellationToken));
 
         // The mesh: the same schema/relationships/request across a real 3-silo Orleans cluster, where the
         // cycle's second hop re-addresses the SAME grain key the check started from.
         await using var cluster = await MeshTestCluster.CreateMultiSiloAsync(CycleSchema, siloCount: 3);
-        await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(relationships));
+        await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(relationships), cancellationToken: TestContext.Current.CancellationToken);
 
-        var meshCheck = cluster.Checker.Check("group", "a", "member", subject, null);
-        var completed = await Task.WhenAny(meshCheck, Task.Delay(TimeSpan.FromSeconds(20)));
+        var meshCheck = cluster.Checker.Check("group", "a", "member", subject, null, ct: TestContext.Current.CancellationToken);
+        var completed = await Task.WhenAny(meshCheck, Task.Delay(TimeSpan.FromSeconds(20), cancellationToken: TestContext.Current.CancellationToken));
         Assert.True(ReferenceEquals(completed, meshCheck),
             "The same-key cycle did not terminate within the timeout — the grain mesh deadlocked.");
 

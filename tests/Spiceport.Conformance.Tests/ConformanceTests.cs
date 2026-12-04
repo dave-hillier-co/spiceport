@@ -36,11 +36,11 @@ public class ConformanceTests
         }
     }
 
-    [SkippableTheory]
+    [Theory]
     [MemberData(nameof(AllYamlFiles))]
     public async Task Conformance(string fileName)
     {
-        Skip.If(
+        Assert.SkipWhen(
             SkipReasons.TryGetValue(fileName, out var reason),
             $"{fileName}: {reason}");
 
@@ -51,7 +51,7 @@ public class ConformanceTests
         var engine = new CheckEngine(compiled.Namespaces, compiled.Caveats);
 
         var datastore = new ReferenceDatastore();
-        var revision = await LoadRelationships(datastore, file.Relationships);
+        var revision = await LoadRelationships(TestContext.Current.CancellationToken, datastore, file.Relationships);
         var reader = datastore.SnapshotReader(revision);
 
         var failures = new List<string>();
@@ -63,7 +63,7 @@ public class ConformanceTests
                 assertion.Resource.ObjectId,
                 assertion.Resource.Relation,
                 assertion.Subject,
-                caveatContext: assertion.CaveatContext);
+                caveatContext: assertion.CaveatContext, cancellationToken: TestContext.Current.CancellationToken);
 
             var expected = assertion.ExpectedMembership;
             if (result.Verdict != expected)
@@ -81,13 +81,13 @@ public class ConformanceTests
             $"{fileName}: {failures.Count}/{file.Assertions.Count} assertion(s) failed:\n{string.Join('\n', failures)}");
     }
 
-    private static async Task<IRevision> LoadRelationships(
+    private static async Task<IRevision> LoadRelationships(CancellationToken cancellationToken,
         ReferenceDatastore datastore,
         ImmutableList<Relationship> relationships)
     {
         if (relationships.Count == 0)
         {
-            var head = await datastore.HeadRevision();
+            var head = await datastore.HeadRevision(cancellationToken: cancellationToken);
             return head.Revision;
         }
 
@@ -95,6 +95,6 @@ public class ConformanceTests
             .Select(r => new RelationshipUpdate(r, UpdateOperation.Create))
             .ToList();
 
-        return await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates));
+        return await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates), cancellationToken: cancellationToken);
     }
 }

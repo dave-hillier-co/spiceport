@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- Keep cancellation, nullability, test assertions and audited compatibility boundaries clean. -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS0612;CS8600;CS8602;xUnit1026;xUnit1051;xUnit2012</WarningsAsErrors>
     <RootNamespace>$(MSBuildProjectName)</RootNamespace>
   </PropertyGroup>
 </Project>

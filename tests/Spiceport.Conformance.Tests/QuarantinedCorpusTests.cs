@@ -47,7 +47,7 @@ public class QuarantinedCorpusTests
     }
 
     /// <summary>Reports one skipped test per quarantined file (or a trivial pass when none exist).</summary>
-    [SkippableTheory]
+    [Theory]
     [MemberData(nameof(QuarantinedFiles))]
     public void Quarantined_file_is_reported_as_skipped(string fileName)
     {
@@ -60,6 +60,6 @@ public class QuarantinedCorpusTests
             ? r
             : "quarantined (see TestData/Quarantine/README.md for the recorded reason)";
 
-        Skip.If(true, $"{fileName}: {reason}");
+        Assert.SkipWhen(true, $"{fileName}: {reason}");
     }
 }
