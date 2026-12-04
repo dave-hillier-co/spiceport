@@ -2,11 +2,13 @@
   "profiles": {
     "Spiceport.RigSilo": {
       "commandName": "Project",
+      "commandLineArgs": "--silo-port=11121 --gateway-port=30021 --primary-silo-port=11121 --grpc-port=58553 --http-port=58554 --cluster-id=spiceport-rig-local",
       "launchBrowser": true,
+      "launchUrl": "healthz",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       },
-      "applicationUrl": "https://localhost:58553;http://localhost:58554"
+      "applicationUrl": "http://localhost:58554"
     }
   }
 }

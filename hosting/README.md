@@ -1,17 +1,17 @@
 # Local hosting / 本地托管
 
-The AppHost uses Aspire **17.0.0** on **net10.0**. It orchestrates the API's existing co-hosted
+The AppHost uses Aspire **17.0.1** on **net10.0**. It orchestrates the API's existing co-hosted
 Orleans silo (**10.4.2**) and PostgreSQL. Package versions remain in root `Directory.Packages.props`.
 
-AppHost 使用 Aspire **17.0.0**，目标框架保持 **net10.0**，统一编排 PostgreSQL 和内置 Orleans
+AppHost 使用 Aspire **17.0.1**，目标框架保持 **net10.0**，统一编排 PostgreSQL 和内置 Orleans
 Silo（**10.4.2**）的 API。所有 NuGet 版本仍由根目录 CPM 配置集中管理。
 
 ## Run / 启动
 
-Install the .NET 10 SDK and Aspire 17.0.0 CLI, trust the .NET HTTPS development certificate,
+Install the .NET 10 SDK and Aspire 17.0.1 CLI, trust the .NET HTTPS development certificate,
 and start Docker. From the repository root:
 
-安装 .NET 10 SDK、Aspire 17.0.0 CLI，信任 .NET HTTPS 开发证书，并启动 Docker，然后在仓库根目录运行：
+安装 .NET 10 SDK、Aspire 17.0.1 CLI，信任 .NET HTTPS 开发证书，并启动 Docker，然后在仓库根目录运行：
 
 ```bash
 dotnet dev-certs https --trust
@@ -70,6 +70,29 @@ migration system. The SQL files are the shared, vendored Orleans v10.1.0 scripts
 `/alive` 检查进程存活，`/health` 要求 API 初始化完成、能读取 Orleans 数据版本，且持久化数据库可连接。
 Aspire Dashboard 展示结构化日志、指标和链路；Orleans Dashboard 展示 Silo、Grain 和调用情况。
 Orleans 界面仅在开发环境且显式启用时开放，发布模式不自动开启。不要将开发 Dashboard 暴露到公网。
+
+## RigSilo local launch / RigSilo 本地启动
+
+For an attended single-silo rig session, the launch profile supplies all required ports and
+an independent cluster ID. Run it from the repository root and stop it with Ctrl+C:
+
+单 Silo Rig 人工调试可使用以下 profile，其中已提供全部必需端口和独立的集群 ID。
+在仓库根目录运行，结束时使用 Ctrl+C 停止：
+
+```bash
+dotnet run --project tools/Spiceport.RigSilo --launch-profile Spiceport.RigSilo
+```
+
+The silo/gateway ports are `11121`/`30021`, with the primary on `11121`. gRPC uses plaintext
+HTTP/2 at `http://localhost:58553`; the browser opens `http://localhost:58554/healthz`
+over HTTP/1.1. Rig metrics are available at `http://localhost:58554/rig/metrics`.
+The profile's ports must be free. The rig driver or a gRPC client supplies schema and data;
+this host does not seed them at startup. Keep rig sessions outside tests and CI.
+
+Silo/Gateway 端口为 `11121`/`30021`，Primary 端口为 `11121`。gRPC 使用 `58553` 上的
+明文 HTTP/2，浏览器访问 `http://localhost:58554/healthz`，指标位于同一 HTTP/1.1
+端点的 `/rig/metrics`。请确保端口未被占用；schema 和数据由 Rig 驱动或 gRPC 客户端写入，
+宿主不会自动预置。Rig 仅用于人工调试，不放入测试或 CI。
 
 ## Verification / 验证
 

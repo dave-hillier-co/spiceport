@@ -79,7 +79,7 @@ docs/                         architecture analysis + the Zanzibar paper
 ## Build & test
 
 Requires the .NET 10 SDK (`global.json` selects the latest installed stable .NET 10 feature band).
-Building the solution also requires the Aspire 17.0.0 CLI bundle for the AppHost.
+Building the solution also requires the Aspire 17.0.1 CLI bundle for the AppHost.
 Docker is required for the hosting/initialization, grain-storage durability and real-SpiceDB differential tests
 (Testcontainers runs PostgreSQL and SpiceDB containers).
 

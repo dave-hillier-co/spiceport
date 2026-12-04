@@ -40,7 +40,7 @@ jobs:
       # AppHost compilation needs the Aspire CLI bundle, but CI never runs the AppHost.
       - name: Install Aspire CLI
         run: |
-          dotnet tool install --tool-path "$RUNNER_TEMP/aspire-cli" Aspire.Cli --version 17.0.0
+          dotnet tool install --tool-path "$RUNNER_TEMP/aspire-cli" Aspire.Cli --version 17.0.1
           echo "$RUNNER_TEMP/aspire-cli" >> "$GITHUB_PATH"
 
       # Fails loudly and early when the runner is missing a tool. Docker is not
@@ -49,6 +49,7 @@ jobs:
       - name: Tool versions
         run: |
           dotnet --version
+          aspire --version
           docker --version
           docker info --format "{{.ServerVersion}}"
 

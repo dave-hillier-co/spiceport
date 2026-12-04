@@ -31,7 +31,7 @@ dotnet test tests/Spiceport.Conformance.Tests  # the SpiceDB conformance corpus 
   do not introduce 11.x packages. `global.json` keeps SDK selection on stable .NET 10.
 - Tests use `xunit.v3.mtp-off` with VSTest. Use `ValueTask` for `IAsyncLifetime` methods and
   built-in `Assert.SkipWhen` / `Assert.SkipUnless` for dynamic skips (no `Xunit.SkippableFact`).
-- `hosting/Spiceport.AppHost` uses Aspire 17.0.0 and needs the matching CLI bundle to build.
+- `hosting/Spiceport.AppHost` uses Aspire 17.0.1 and needs the matching CLI bundle to build.
   It runs PostgreSQL, the one-shot storage initializer, then the API. Keep the canonical Orleans
   SQL scripts in `hosting/Spiceport.StorageInitializer/Sql`; durability tests link the same files.
 - AppHost smoke checks are attended manual runs with explicit `aspire stop` cleanup, not CI/tests.
