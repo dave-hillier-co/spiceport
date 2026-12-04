@@ -61,12 +61,12 @@ public class SubjectFrontierMemoMeshTests
             new RelationshipUpdate(
                 Relationship.Create(Resource("document", "readme", "viewer"), Subject("alice")),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         var grain = await ResolveGrain(cluster, Resource("document", "readme", "view"), "user");
 
-        using var ct1 = new CancellationTokenSource();
-        using var ct2 = new CancellationTokenSource();
+        using var ct1 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var ct2 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         var before = cluster.MetricsSnapshot();
         var first = await grain.GetFrontier(ct1.Token);
@@ -104,7 +104,7 @@ public class SubjectFrontierMemoMeshTests
                     Subject("alice"),
                     new ContextualizedCaveat("over_age", new Dictionary<string, object?> { ["min_age"] = 18 })),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         async Task<Permissionship?> StreamOnce(IReadOnlyDictionary<string, object?>? context)
         {
@@ -149,12 +149,12 @@ public class SubjectFrontierMemoMeshTests
             new RelationshipUpdate(
                 Relationship.Create(Resource("document", "readme", "viewer"), Subject("bob")),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         var grain = await ResolveGrain(cluster, Resource("document", "readme", "view"), "user");
 
-        using var ct1 = new CancellationTokenSource();
-        using var ct2 = new CancellationTokenSource();
+        using var ct1 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var ct2 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         var before = cluster.MetricsSnapshot();
         var first = await grain.GetFrontier(ct1.Token);
@@ -180,7 +180,7 @@ public class SubjectFrontierMemoMeshTests
             new RelationshipUpdate(
                 Relationship.Create(Resource("document", "readme", "viewer"), Subject("alice")),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         cluster.ResetMetrics();
 
@@ -189,11 +189,11 @@ public class SubjectFrontierMemoMeshTests
             Context: null, Limit: null, Cursor: null);
 
         var found = new List<string>();
-        await foreach (var item in cluster.ReverseOps.StreamLookupSubjects(args))
+        await foreach (var item in cluster.ReverseOps.StreamLookupSubjects(args, TestContext.Current.CancellationToken))
         {
             found.Add(item.Subject.SubjectId);
         }
-        await foreach (var item in cluster.ReverseOps.StreamLookupSubjects(args))
+        await foreach (var item in cluster.ReverseOps.StreamLookupSubjects(args, TestContext.Current.CancellationToken))
         {
             found.Add(item.Subject.SubjectId);
         }

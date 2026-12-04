@@ -55,7 +55,8 @@ public class WatchGrpcServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -89,7 +90,8 @@ public class WatchGrpcServiceTests
         // Write AFTER capturing the cursor.
         await WriteViewer(cluster, "doc2", "bob");
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -112,7 +114,7 @@ public class WatchGrpcServiceTests
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var service = Service(cluster);
 
-        using var cts = new CancellationTokenSource();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var writer = new CollectingStreamWriter<WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
 
@@ -120,7 +122,7 @@ public class WatchGrpcServiceTests
 
         // No writes -> the stream is parked waiting. Cancelling must complete the task promptly.
         cts.Cancel();
-        await watchTask.WaitAsync(TimeSpan.FromSeconds(10));
+        await watchTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         Assert.True(watchTask.IsCompletedSuccessfully);
         Assert.Empty(writer.Collected);
@@ -160,12 +162,13 @@ public class WatchGrpcServiceTests
                     new ObjectAndRelation("document", "doc1", "viewer"),
                     new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis)),
                 global::Spiceport.Core.UpdateOperation.Create),
-        }));
+        }), cancellationToken: TestContext.Current.CancellationToken);
 
         var floor = await grain.RunGc();
         Assert.NotNull(floor);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var writer = new CollectingStreamWriter<WatchResponse>();
         var ctx = new FakeServerCallContext(cts.Token);
         var request = new WatchRequest { OptionalStartCursor = new Spiceport.Protos.ZedToken { Token = staleToken.Token } };
@@ -228,7 +231,8 @@ public class WatchGrpcServiceTests
 
         public async Task<T> WaitForNext(TimeSpan timeout, Task? watchTask = null)
         {
-            using var cts = new CancellationTokenSource(timeout);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            cts.CancelAfter(timeout);
             var read = _channel.Reader.ReadAsync(cts.Token).AsTask();
             if (watchTask is not null)
             {

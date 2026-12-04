@@ -33,17 +33,11 @@ public class SeededFixtureMeshTests
             new ObjectAndRelation("document", "readme", "viewer"),
             new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis));
         await cluster.Datastore.ReadWriteTx(tx =>
-            tx.WriteRelationships([new RelationshipUpdate(rel, UpdateOperation.Touch)]));
+            tx.WriteRelationships([new RelationshipUpdate(rel, UpdateOperation.Touch)]), cancellationToken: TestContext.Current.CancellationToken);
 
-        var alice = await cluster.Checker.Check(
-            "document", "readme", "view",
-            new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis),
-            caveatContext: null);
+        var alice = await cluster.Checker.Check("document", "readme", "view", new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis), caveatContext: null, ct: TestContext.Current.CancellationToken);
 
-        var bob = await cluster.Checker.Check(
-            "document", "readme", "view",
-            new ObjectAndRelation("user", "bob", CoreConstants.Ellipsis),
-            caveatContext: null);
+        var bob = await cluster.Checker.Check("document", "readme", "view", new ObjectAndRelation("user", "bob", CoreConstants.Ellipsis), caveatContext: null, ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.Member, alice.Verdict);
         Assert.Equal(Membership.NotMember, bob.Verdict);

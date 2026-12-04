@@ -81,9 +81,9 @@ public sealed class GrainBackedDatastoreFidelityTests
 
         // Step 4: create an already-live key -> conflict on BOTH; live-set unchanged.
         await Assert.ThrowsAsync<CreateRelationshipExistsException>(
-            () => inMem.ReadWriteTx(tx => tx.WriteRelationships(new[] { new RelationshipUpdate(c, UpdateOperation.Create) })));
+            () => inMem.ReadWriteTx(tx => tx.WriteRelationships(new[] { new RelationshipUpdate(c, UpdateOperation.Create) }), cancellationToken: TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<CreateRelationshipExistsException>(
-            () => grainDs.ReadWriteTx(tx => tx.WriteRelationships(new[] { new RelationshipUpdate(c, UpdateOperation.Create) })));
+            () => grainDs.ReadWriteTx(tx => tx.WriteRelationships(new[] { new RelationshipUpdate(c, UpdateOperation.Create) }), cancellationToken: TestContext.Current.CancellationToken));
         await AssertLiveSetsEqual(inMem, grainDs);
 
         // Step 5: DeleteRelationships with a limit smaller than the match count, then the remainder.
@@ -134,14 +134,14 @@ public sealed class GrainBackedDatastoreFidelityTests
             Rel("bulk", "1", "viewer", "user", "u1"),
             Rel("bulk", "2", "viewer", "user", "u2"),
         };
-        await inMem.ReadWriteTx(tx => tx.BulkLoad(ToAsync(bulk)));
-        await grainDs.ReadWriteTx(tx => tx.BulkLoad(ToAsync(bulk)));
+        await inMem.ReadWriteTx(tx => tx.BulkLoad(ToAsync(bulk)), cancellationToken: TestContext.Current.CancellationToken);
+        await grainDs.ReadWriteTx(tx => tx.BulkLoad(ToAsync(bulk)), cancellationToken: TestContext.Current.CancellationToken);
         await AssertLiveSetsEqual(inMem, grainDs);
 
         // Step 9: schema write -> same effective schema bytes at head.
         var schema = Encoding.UTF8.GetBytes("definition doc { relation viewer: user }");
-        await inMem.ReadWriteTx(tx => tx.WriteStoredSchema(schema));
-        await grainDs.ReadWriteTx(tx => tx.WriteStoredSchema(schema));
+        await inMem.ReadWriteTx(tx => tx.WriteStoredSchema(schema), cancellationToken: TestContext.Current.CancellationToken);
+        await grainDs.ReadWriteTx(tx => tx.WriteStoredSchema(schema), cancellationToken: TestContext.Current.CancellationToken);
         var inMemSchema = await ReadSchema(inMem);
         var grainSchema = await ReadSchema(grainDs);
         Assert.NotNull(inMemSchema);
@@ -150,8 +150,8 @@ public sealed class GrainBackedDatastoreFidelityTests
 
         // Step 10: counter register -> filter live (non-null) at head on both.
         var counterFilter = new RelationshipsFilter { OptionalResourceType = "doc", OptionalResourceRelation = "viewer" };
-        await inMem.ReadWriteTx(tx => tx.WriteCounter("c1", counterFilter));
-        await grainDs.ReadWriteTx(tx => tx.WriteCounter("c1", counterFilter));
+        await inMem.ReadWriteTx(tx => tx.WriteCounter("c1", counterFilter), cancellationToken: TestContext.Current.CancellationToken);
+        await grainDs.ReadWriteTx(tx => tx.WriteCounter("c1", counterFilter), cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotNull(await ReadCounter(inMem, "c1"));
         Assert.NotNull(await ReadCounter(grainDs, "c1"));
 

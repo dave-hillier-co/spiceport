@@ -41,14 +41,14 @@ public class ExpandEngineTests
     private static CheckEngine BuildCheckEngine(string schemaText) =>
         new(SchemaCompiler.Compile(schemaText));
 
-    private static async Task<(ReferenceDatastore Store, IRevision Rev)> Seed(params Relationship[] rels)
+    private static async Task<(ReferenceDatastore Store, IRevision Rev)> Seed(CancellationToken cancellationToken, params Relationship[] rels)
     {
         var store = new ReferenceDatastore();
         var rev = await store.ReadWriteTx(async tx =>
         {
             var updates = rels.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList();
             await tx.WriteRelationships(updates);
-        });
+        }, cancellationToken: cancellationToken);
         return (store, rev);
     }
 
@@ -109,13 +109,13 @@ public class ExpandEngineTests
     [Fact]
     public async Task Direct_Shallow_ReturnsLeafWithWrittenSubjects()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "viewer", Onr("user", "alice")),
             Tuple("document", "doc1", "viewer", Onr("user", "bob")));
         var engine = BuildEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
-        var tree = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "viewer"));
+        var tree = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "viewer"), cancellationToken: TestContext.Current.CancellationToken);
 
         var leaf = Assert.IsType<PermissionTreeNode.Leaf>(tree);
         Assert.Equal(Onr("document", "doc1", "viewer"), leaf.Expanded);
@@ -126,14 +126,14 @@ public class ExpandEngineTests
     [Fact]
     public async Task Union_ExpandsAsUnionSetOp()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "viewer", Onr("user", "alice")),
             Tuple("document", "doc1", "editor", Onr("user", "bob")));
         var engine = BuildEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
         // view = viewer + editor
-        var tree = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "view"));
+        var tree = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "view"), cancellationToken: TestContext.Current.CancellationToken);
 
         var op = Assert.IsType<PermissionTreeNode.SetOp>(tree);
         Assert.Equal(SetOperationType.Union, op.Operation);
@@ -145,7 +145,7 @@ public class ExpandEngineTests
     [Fact]
     public async Task Intersection_ExpandsAsIntersectionSetOp()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "editor", Onr("user", "alice")),
             Tuple("document", "doc1", "viewer", Onr("user", "alice")),
             Tuple("document", "doc1", "editor", Onr("user", "bob")));
@@ -153,7 +153,7 @@ public class ExpandEngineTests
         var reader = store.SnapshotReader(rev);
 
         // edit_only = editor & viewer ; only alice is in both.
-        var tree = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "edit_only"));
+        var tree = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "edit_only"), cancellationToken: TestContext.Current.CancellationToken);
 
         var op = Assert.IsType<PermissionTreeNode.SetOp>(tree);
         Assert.Equal(SetOperationType.Intersection, op.Operation);
@@ -164,7 +164,7 @@ public class ExpandEngineTests
     [Fact]
     public async Task Exclusion_ExpandsAsExclusionSetOp()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "viewer", Onr("user", "alice")),
             Tuple("document", "doc1", "viewer", Onr("user", "bob")),
             Tuple("document", "doc1", "banned", Onr("user", "bob")));
@@ -172,7 +172,7 @@ public class ExpandEngineTests
         var reader = store.SnapshotReader(rev);
 
         // allowed_view = viewer - banned ; bob is banned.
-        var tree = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "allowed_view"));
+        var tree = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "allowed_view"), cancellationToken: TestContext.Current.CancellationToken);
 
         var op = Assert.IsType<PermissionTreeNode.SetOp>(tree);
         Assert.Equal(SetOperationType.Exclusion, op.Operation);
@@ -183,14 +183,14 @@ public class ExpandEngineTests
     [Fact]
     public async Task Arrow_ExpandsThroughParent()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "parent", Onr("document", "folderDoc")),
             Tuple("document", "folderDoc", "viewer", Onr("user", "alice")));
         var engine = BuildEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
         // inherited_view = viewer + parent->view ; alice reaches doc1 only via the parent arrow.
-        var tree = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "inherited_view"), ExpandMode.Recursive);
+        var tree = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "inherited_view"), ExpandMode.Recursive, cancellationToken: TestContext.Current.CancellationToken);
 
         var op = Assert.IsType<PermissionTreeNode.SetOp>(tree);
         Assert.Equal(SetOperationType.Union, op.Operation);
@@ -201,12 +201,12 @@ public class ExpandEngineTests
     [Fact]
     public async Task Wildcard_CarriedVerbatimInLeaf()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "viewer", Onr("user", CoreConstants.PublicWildcard)));
         var engine = BuildEngine(WildcardSchema);
         var reader = store.SnapshotReader(rev);
 
-        var tree = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "viewer"));
+        var tree = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "viewer"), cancellationToken: TestContext.Current.CancellationToken);
 
         var leaf = Assert.IsType<PermissionTreeNode.Leaf>(tree);
         var subject = Assert.Single(leaf.Subjects);
@@ -218,19 +218,19 @@ public class ExpandEngineTests
     [Fact]
     public async Task Recursive_ExpandsNonTerminalUserset()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("group", "eng", "member", Onr("user", "alice")),
             Tuple("document", "doc1", "viewer", Onr("group", "eng", "member")));
         var engine = BuildEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
         // Shallow keeps the group#member userset verbatim as a leaf subject.
-        var shallow = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "viewer"), ExpandMode.Shallow);
+        var shallow = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "viewer"), ExpandMode.Shallow, cancellationToken: TestContext.Current.CancellationToken);
         var shallowLeaf = Assert.IsType<PermissionTreeNode.Leaf>(shallow);
         Assert.Equal("group", Assert.Single(shallowLeaf.Subjects).Subject.ObjectType);
 
         // Recursive expands group:eng#member down to its concrete user members.
-        var recursive = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "viewer"), ExpandMode.Recursive);
+        var recursive = await engine.ExpandPermissionTree(reader, Onr("document", "doc1", "viewer"), ExpandMode.Recursive, cancellationToken: TestContext.Current.CancellationToken);
         var flat = Flatten(recursive, "user", CoreConstants.Ellipsis);
         Assert.Contains("alice", flat);
     }
@@ -238,14 +238,14 @@ public class ExpandEngineTests
     [Fact]
     public async Task CyclicSchema_Terminates()
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("group", "a", "member", Onr("group", "b", "member")),
             Tuple("group", "b", "member", Onr("group", "a", "member")));
         var engine = BuildEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
         // Must terminate despite the a<->b cycle.
-        var tree = await engine.ExpandPermissionTree(reader, Onr("group", "a", "member"), ExpandMode.Recursive);
+        var tree = await engine.ExpandPermissionTree(reader, Onr("group", "a", "member"), ExpandMode.Recursive, cancellationToken: TestContext.Current.CancellationToken);
         var flat = Flatten(tree, "user", CoreConstants.Ellipsis);
         Assert.Empty(flat);
     }
@@ -256,7 +256,7 @@ public class ExpandEngineTests
     [InlineData("allowed_view")]
     public async Task FlattenedTree_AgreesWithCheck(string permission)
     {
-        var (store, rev) = await Seed(
+        var (store, rev) = await Seed(TestContext.Current.CancellationToken,
             Tuple("document", "doc1", "viewer", Onr("user", "alice")),
             Tuple("document", "doc1", "viewer", Onr("user", "bob")),
             Tuple("document", "doc1", "editor", Onr("user", "alice")),
@@ -266,14 +266,14 @@ public class ExpandEngineTests
         var check = BuildCheckEngine(Schema);
         var reader = store.SnapshotReader(rev);
 
-        var tree = await expand.ExpandPermissionTree(reader, Onr("document", "doc1", permission), ExpandMode.Recursive);
+        var tree = await expand.ExpandPermissionTree(reader, Onr("document", "doc1", permission), ExpandMode.Recursive, cancellationToken: TestContext.Current.CancellationToken);
         var flat = Flatten(tree, "user", CoreConstants.Ellipsis);
 
         // For the full universe of user ids, the flattened tree membership must equal Check.
         string[] universe = ["alice", "bob", "carol", "dave"];
         foreach (var id in universe)
         {
-            var verdict = (await check.Check(reader, "document", "doc1", permission, Onr("user", id))).Verdict;
+            var verdict = (await check.Check(reader, "document", "doc1", permission, Onr("user", id), cancellationToken: TestContext.Current.CancellationToken)).Verdict;
             var expectedMember = verdict == Membership.Member;
             Assert.Equal(expectedMember, flat.Contains(id));
         }

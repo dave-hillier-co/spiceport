@@ -178,11 +178,7 @@ public class SequencerAdmissionMeshTests
         {
             // Reads are untouched by write admission: the check dispatches through the mesh and the
             // sequencer's interleaving read surface as usual.
-            var result = await cluster.Checker.Check(
-                "doc", "d-read", "viewer",
-                new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis),
-                caveatContext: null,
-                consistency: ConsistencyRequirement.FullyConsistent);
+            var result = await cluster.Checker.Check("doc", "d-read", "viewer", new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis), caveatContext: null, consistency: ConsistencyRequirement.FullyConsistent, ct: TestContext.Current.CancellationToken);
             Assert.Equal(Membership.Member, result.Verdict);
         }
         finally

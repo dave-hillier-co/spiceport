@@ -71,7 +71,7 @@ public class BatchCheckMeshTests
                 new ObjectAndRelation("document", "doc0", "restricted"),
                 new ObjectAndRelation("group", "eng", CoreConstants.Ellipsis),
                 new ContextualizedCaveat("allow_region")), UpdateOperation.Touch),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
         var alice = new ObjectAndRelation("user", "alice", CoreConstants.Ellipsis);
         var bob = new ObjectAndRelation("user", "bob", CoreConstants.Ellipsis);
@@ -89,7 +89,7 @@ public class BatchCheckMeshTests
             new("document", "doc0", "restricted_view", alice, euContext),
         };
 
-        var batch = await cluster.Checker.BatchCheck(items);
+        var batch = await cluster.Checker.BatchCheck(items, ct: TestContext.Current.CancellationToken);
 
         // Index-aligned + per-item correctness.
         Assert.Equal(items.Count, batch.Items.Count);
@@ -106,8 +106,7 @@ public class BatchCheckMeshTests
         for (var i = 0; i < items.Count; i++)
         {
             var it = items[i];
-            var single = await cluster.Checker.Check(
-                it.ResourceType, it.ResourceId, it.Permission, it.Subject, it.CaveatContext);
+            var single = await cluster.Checker.Check(it.ResourceType, it.ResourceId, it.Permission, it.Subject, it.CaveatContext, ct: TestContext.Current.CancellationToken);
             Assert.Equal(single.Verdict, batch.Items[i].Verdict);
             Assert.Equal(single.MissingFields, batch.Items[i].MissingFields);
         }
@@ -135,7 +134,7 @@ public class BatchCheckMeshTests
 
         cluster.ResetMetrics();
 
-        var batch = await cluster.Checker.BatchCheck(items);
+        var batch = await cluster.Checker.BatchCheck(items, ct: TestContext.Current.CancellationToken);
         Assert.All(batch.Items, item => Assert.Equal(Membership.Member, item.Verdict));
 
         var snapshot = cluster.MetricsSnapshot();

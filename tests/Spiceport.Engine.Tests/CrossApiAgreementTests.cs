@@ -53,7 +53,7 @@ public class CrossApiAgreementTests
 
         var store = new ReferenceDatastore();
         var rev = await store.ReadWriteTx(tx => tx.WriteRelationships(
-            world.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()));
+            world.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()), cancellationToken: TestContext.Current.CancellationToken);
         var reader = store.SnapshotReader(rev);
 
         var resourceIdsByType = ResourceIdsByType(world);
@@ -62,13 +62,13 @@ public class CrossApiAgreementTests
         {
             foreach (var userId in world.Users)
             {
-                var found = await Collect(lookupResources.LookupResources(
-                    reader, "user", userId, CoreConstants.Ellipsis, resourceType, permission));
+                var found = await Collect(TestContext.Current.CancellationToken, lookupResources.LookupResources(
+                    reader, "user", userId, CoreConstants.Ellipsis, resourceType, permission, cancellationToken: TestContext.Current.CancellationToken));
                 var foundIds = found.Select(f => f.ResourceId).ToHashSet();
 
                 foreach (var resourceId in resourceIdsByType[resourceType])
                 {
-                    var verdict = (await check.Check(reader, resourceType, resourceId, permission, Onr("user", userId))).Verdict;
+                    var verdict = (await check.Check(reader, resourceType, resourceId, permission, Onr("user", userId), cancellationToken: TestContext.Current.CancellationToken)).Verdict;
                     Assert.True((verdict == Membership.Member) == foundIds.Contains(resourceId),
                         $"seed={seed}: Check/LookupResources disagree on {resourceType}:{resourceId}/{permission} " +
                         $"for user:{userId} (Check={verdict}, inLookupResources={foundIds.Contains(resourceId)})");
@@ -88,7 +88,7 @@ public class CrossApiAgreementTests
 
         var store = new ReferenceDatastore();
         var rev = await store.ReadWriteTx(tx => tx.WriteRelationships(
-            world.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()));
+            world.Relationships.Select(r => new RelationshipUpdate(r, UpdateOperation.Touch)).ToList()), cancellationToken: TestContext.Current.CancellationToken);
         var reader = store.SnapshotReader(rev);
 
         var resourceIdsByType = ResourceIdsByType(world);
@@ -97,8 +97,8 @@ public class CrossApiAgreementTests
         {
             foreach (var resourceId in resourceIdsByType[resourceType])
             {
-                var found = await Collect(lookupSubjects.LookupSubjects(
-                    reader, new ObjectAndRelation(resourceType, resourceId, permission), "user"));
+                var found = await Collect(TestContext.Current.CancellationToken, lookupSubjects.LookupSubjects(
+                    reader, new ObjectAndRelation(resourceType, resourceId, permission), "user", cancellationToken: TestContext.Current.CancellationToken));
 
                 var concrete = new HashSet<string>();
                 var sawWildcard = false;
@@ -118,7 +118,7 @@ public class CrossApiAgreementTests
                 foreach (var userId in world.Users)
                 {
                     var inLookup = concrete.Contains(userId) || (sawWildcard && !excluded.Contains(userId));
-                    var verdict = (await check.Check(reader, resourceType, resourceId, permission, Onr("user", userId))).Verdict;
+                    var verdict = (await check.Check(reader, resourceType, resourceId, permission, Onr("user", userId), cancellationToken: TestContext.Current.CancellationToken)).Verdict;
                     Assert.True((verdict == Membership.Member) == inLookup,
                         $"seed={seed}: Check/LookupSubjects disagree on {resourceType}:{resourceId}/{permission} " +
                         $"for user:{userId} (Check={verdict}, inLookupSubjects={inLookup}, sawWildcard={sawWildcard})");
@@ -137,18 +137,18 @@ public class CrossApiAgreementTests
     private static ObjectAndRelation Onr(string type, string id, string relation = CoreConstants.Ellipsis) =>
         new(type, id, relation);
 
-    private static async Task<List<FoundResource>> Collect(IAsyncEnumerable<FoundResource> e)
+    private static async Task<List<FoundResource>> Collect(CancellationToken cancellationToken, IAsyncEnumerable<FoundResource> e)
     {
         var list = new List<FoundResource>();
-        await foreach (var f in e)
+        await foreach (var f in e.WithCancellation(cancellationToken))
             list.Add(f);
         return list;
     }
 
-    private static async Task<List<FoundSubject>> Collect(IAsyncEnumerable<FoundSubject> e)
+    private static async Task<List<FoundSubject>> Collect(CancellationToken cancellationToken, IAsyncEnumerable<FoundSubject> e)
     {
         var list = new List<FoundSubject>();
-        await foreach (var f in e)
+        await foreach (var f in e.WithCancellation(cancellationToken))
             list.Add(f);
         return list;
     }

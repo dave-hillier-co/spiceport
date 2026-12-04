@@ -38,7 +38,7 @@ public sealed class GrainBackedDatastoreWriteBaseTests
         {
             var id = i.ToString();
             await ds.ReadWriteTx(tx => tx.WriteRelationships(
-                new[] { new RelationshipUpdate(Rel(id, "alice"), UpdateOperation.Create) }));
+                new[] { new RelationshipUpdate(Rel(id, "alice"), UpdateOperation.Create) }), cancellationToken: TestContext.Current.CancellationToken);
         }
 
         // One base fetch per (non-retried) attempt, and nothing else: no separate head probe (the base
@@ -67,9 +67,9 @@ public sealed class GrainBackedDatastoreWriteBaseTests
         };
 
         var t1 = ds.ReadWriteTx(tx => tx.WriteRelationships(
-            new[] { new RelationshipUpdate(Rel("a", "alice"), UpdateOperation.Create) }));
+            new[] { new RelationshipUpdate(Rel("a", "alice"), UpdateOperation.Create) }), cancellationToken: TestContext.Current.CancellationToken);
         var t2 = ds.ReadWriteTx(tx => tx.WriteRelationships(
-            new[] { new RelationshipUpdate(Rel("b", "bob"), UpdateOperation.Create) }));
+            new[] { new RelationshipUpdate(Rel("b", "bob"), UpdateOperation.Create) }), cancellationToken: TestContext.Current.CancellationToken);
         await Task.WhenAll(t1, t2);
 
         // Exactly one Commit attempt lost the CAS and retried (2 that raced + 1 retry); the retry
@@ -78,10 +78,10 @@ public sealed class GrainBackedDatastoreWriteBaseTests
         Assert.Equal(3, grain.CommitCalls);
         Assert.Equal(3, grain.ReadStateCalls);
 
-        var head = await ds.HeadRevision();
+        var head = await ds.HeadRevision(TestContext.Current.CancellationToken);
         var reader = ds.SnapshotReader(head.Revision);
         var live = new HashSet<string>();
-        await foreach (var rel in reader.QueryRelationships(new RelationshipsFilter()))
+        await foreach (var rel in reader.QueryRelationships(new RelationshipsFilter(), TestContext.Current.CancellationToken))
             live.Add(rel.Resource.ObjectId);
         Assert.Equal(new HashSet<string> { "a", "b" }, live);
     }
@@ -101,10 +101,10 @@ public sealed class GrainBackedDatastoreWriteBaseTests
         var (ds, _) = NewDatastore();
         var a = Rel("a", "alice");
 
-        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { new RelationshipUpdate(a, UpdateOperation.Create) }));
+        await ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { new RelationshipUpdate(a, UpdateOperation.Create) }), cancellationToken: TestContext.Current.CancellationToken);
 
         await Assert.ThrowsAsync<CreateRelationshipExistsException>(() =>
-            ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { new RelationshipUpdate(a, UpdateOperation.Create) })));
+            ds.ReadWriteTx(tx => tx.WriteRelationships(new[] { new RelationshipUpdate(a, UpdateOperation.Create) }), cancellationToken: TestContext.Current.CancellationToken));
     }
 
     /// <summary>An <see cref="IGrainFactory"/> that hands back one fixed grain instance for every lookup.</summary>

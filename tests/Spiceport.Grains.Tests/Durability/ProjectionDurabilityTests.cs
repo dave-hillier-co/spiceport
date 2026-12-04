@@ -106,13 +106,13 @@ public sealed class ProjectionRestartDurabilityTests
         new ObjectAndRelation("doc", docId, "viewer"),
         new ObjectAndRelation("user", userId, CoreConstants.Ellipsis));
 
-    private static Task<IRevision> Write(IDatastore ds, Relationship rel, UpdateOperation op = UpdateOperation.Create) =>
-        ds.ReadWriteTx(tx => tx.WriteRelationships([new RelationshipUpdate(rel, op)]));
+    private static Task<IRevision> Write(CancellationToken cancellationToken, IDatastore ds, Relationship rel, UpdateOperation op = UpdateOperation.Create) =>
+        ds.ReadWriteTx(tx => tx.WriteRelationships([new RelationshipUpdate(rel, op)]), cancellationToken: cancellationToken);
 
-    private static async Task<List<string>> Collect(IAsyncEnumerable<Relationship> source)
+    private static async Task<List<string>> Collect(CancellationToken cancellationToken, IAsyncEnumerable<Relationship> source)
     {
         var rows = new List<string>();
-        await foreach (var rel in source)
+        await foreach (var rel in source.WithCancellation(cancellationToken))
             rows.Add($"{rel.Resource.ObjectType}:{rel.Resource.ObjectId}#{rel.Resource.Relation}" +
                      $"@{rel.Subject.ObjectType}:{rel.Subject.ObjectId}");
         rows.Sort(StringComparer.Ordinal);
@@ -163,30 +163,30 @@ public sealed class ProjectionRestartDurabilityTests
                     OptionalResourceType = "doc",
                     OptionalResourceRelation = "viewer",
                 });
-            });
+            }, cancellationToken: TestContext.Current.CancellationToken);
 
             // Cross the 64-event flush boundary, then a delete and a REAL GC event.
             for (var i = 0; i < 66; i++)
-                await Write(dsA, Row($"m{i}", $"w{i}"));
-            await Write(dsA, Row("m0", "w0"), UpdateOperation.Delete);
+                await Write(TestContext.Current.CancellationToken, dsA, Row($"m{i}", $"w{i}"));
+            await Write(TestContext.Current.CancellationToken, dsA, Row("m0", "w0"), UpdateOperation.Delete);
 
             var floor = await Grain(clusterA).RunGc();
             Assert.NotNull(floor);
             writtenFloor = floor!.Value;
 
             // The Watch cursor cluster B must replay from, then the two events it must replay.
-            cursor = (await dsA.HeadRevision()).Revision;
-            await Write(dsA, Row("post-1", "zoe"));
-            await Write(dsA, Row("post-2", "zed"));
+            cursor = (await dsA.HeadRevision(TestContext.Current.CancellationToken)).Revision;
+            await Write(TestContext.Current.CancellationToken, dsA, Row("post-1", "zoe"));
+            await Write(TestContext.Current.CancellationToken, dsA, Row("post-2", "zed"));
 
-            var head = await dsA.HeadRevision();
+            var head = await dsA.HeadRevision(TestContext.Current.CancellationToken);
             writtenHead = ((TimestampRevision)head.Revision).TimestampNanosSinceEpoch;
             writtenSchemaHash = head.SchemaHash;
             Assert.NotNull(writtenSchemaHash);
 
             var reader = dsA.SnapshotReader(head.Revision);
-            liveBefore = await Collect(reader.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" }));
-            countBefore = await reader.CountRelationships("doc_viewers");
+            liveBefore = await Collect(TestContext.Current.CancellationToken, reader.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" }, cancellationToken: TestContext.Current.CancellationToken));
+            countBefore = await reader.CountRelationships("doc_viewers", TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -200,19 +200,19 @@ public sealed class ProjectionRestartDurabilityTests
             var dsB = Datastore(clusterB);
 
             // Negative control: lost state would re-seed Empty(NowNanos) — a different, larger head.
-            var head = await dsB.HeadRevision();
+            var head = await dsB.HeadRevision(TestContext.Current.CancellationToken);
             Assert.Equal(writtenHead, ((TimestampRevision)head.Revision).TimestampNanosSinceEpoch);
             Assert.Equal(writtenSchemaHash, head.SchemaHash);
             Assert.Equal(writtenFloor, (await Grain(clusterB).GetHead()).GcFloor);
 
             // Reads: the live set, payload fidelity, schema bytes, counter, all identical.
             var reader = dsB.SnapshotReader(head.Revision);
-            Assert.Equal(liveBefore, await Collect(reader.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" })));
-            Assert.Equal(countBefore, await reader.CountRelationships("doc_viewers"));
-            var counterFilter = await reader.ReadCounterFilter("doc_viewers");
+            Assert.Equal(liveBefore, await Collect(TestContext.Current.CancellationToken, reader.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" }, cancellationToken: TestContext.Current.CancellationToken)));
+            Assert.Equal(countBefore, await reader.CountRelationships("doc_viewers", TestContext.Current.CancellationToken));
+            var counterFilter = await reader.ReadCounterFilter("doc_viewers", TestContext.Current.CancellationToken);
             Assert.Equal("doc", counterFilter!.OptionalResourceType);
             Assert.Equal("viewer", counterFilter.OptionalResourceRelation);
-            var schema = await reader.ReadStoredSchema();
+            var schema = await reader.ReadStoredSchema(TestContext.Current.CancellationToken);
             Assert.True(Encoding.UTF8.GetBytes(SchemaText).SequenceEqual(schema!));
 
             var rels = new List<Relationship>();
@@ -220,7 +220,7 @@ public sealed class ProjectionRestartDurabilityTests
             {
                 OptionalResourceType = "doc",
                 OptionalResourceIds = ["caveated", "expiring"],
-            }))
+            }, TestContext.Current.CancellationToken))
                 rels.Add(rel);
             var caveated = rels.Single(r => r.Resource.ObjectId == "caveated");
             Assert.Equal("is_active", caveated.OptionalCaveat!.CaveatName);
@@ -232,13 +232,14 @@ public sealed class ProjectionRestartDurabilityTests
             await Assert.ThrowsAsync<RevisionNotFoundException>(async () =>
             {
                 var stale = dsB.SnapshotReader(new TimestampRevision(writtenFloor - 1));
-                await foreach (var _ in stale.QueryRelationships(new RelationshipsFilter()))
+                await foreach (var _ in stale.QueryRelationships(new RelationshipsFilter(), TestContext.Current.CancellationToken))
                 {
                 }
             });
 
             // Watch cursor replay: the two post-cursor commits, in order, from the rebuilt log tail.
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(30));
             var replayed = new List<RevisionChange>();
             await foreach (var change in dsB.Watch(cursor, new WatchOptions(WatchContent.Relationships), cts.Token))
             {

@@ -30,9 +30,9 @@ public class ReferenceDatastoreCounterTests
             OptionalSubjectsSelectors = [new SubjectsSelector(OptionalSubjectType: "user")],
         };
 
-        var rev = await ds.ReadWriteTx(tx => tx.WriteCounter("c", filter));
+        var rev = await ds.ReadWriteTx(tx => tx.WriteCounter("c", filter), cancellationToken: TestContext.Current.CancellationToken);
 
-        var read = await ds.SnapshotReader(rev).ReadCounterFilter("c");
+        var read = await ds.SnapshotReader(rev).ReadCounterFilter("c", TestContext.Current.CancellationToken);
         Assert.NotNull(read);
         Assert.Equal("document", read!.OptionalResourceType);
         Assert.Equal("doc1", read.OptionalResourceIds!.Single());
@@ -44,8 +44,8 @@ public class ReferenceDatastoreCounterTests
     public async Task ReadCounterFilter_UnknownName_ReturnsNull()
     {
         var ds = new ReferenceDatastore();
-        var head = await ds.HeadRevision();
-        Assert.Null(await ds.SnapshotReader(head.Revision).ReadCounterFilter("nope"));
+        var head = await ds.HeadRevision(TestContext.Current.CancellationToken);
+        Assert.Null(await ds.SnapshotReader(head.Revision).ReadCounterFilter("nope", TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -57,29 +57,29 @@ public class ReferenceDatastoreCounterTests
             new RelationshipUpdate(Rel("document", "doc1", "viewer", "user", "alice"), UpdateOperation.Create),
             new RelationshipUpdate(Rel("document", "doc2", "viewer", "user", "bob"), UpdateOperation.Create),
             new RelationshipUpdate(Rel("document", "doc3", "editor", "user", "carol"), UpdateOperation.Create),
-        ]));
-        var rev = await ds.ReadWriteTx(tx => tx.WriteCounter("viewers", DocViewerFilter()));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
+        var rev = await ds.ReadWriteTx(tx => tx.WriteCounter("viewers", DocViewerFilter()), cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(2UL, await ds.SnapshotReader(rev).CountRelationships("viewers"));
+        Assert.Equal(2UL, await ds.SnapshotReader(rev).CountRelationships("viewers", TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task CountRelationships_UnknownName_Throws()
     {
         var ds = new ReferenceDatastore();
-        var head = await ds.HeadRevision();
+        var head = await ds.HeadRevision(TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<CounterNotRegisteredException>(
-            () => ds.SnapshotReader(head.Revision).CountRelationships("nope"));
+            () => ds.SnapshotReader(head.Revision).CountRelationships("nope", TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task WriteCounter_Twice_Throws()
     {
         var ds = new ReferenceDatastore();
-        await ds.ReadWriteTx(tx => tx.WriteCounter("c", DocViewerFilter()));
+        await ds.ReadWriteTx(tx => tx.WriteCounter("c", DocViewerFilter()), cancellationToken: TestContext.Current.CancellationToken);
 
         var ex = await Assert.ThrowsAsync<CounterAlreadyRegisteredException>(
-            () => ds.ReadWriteTx(tx => tx.WriteCounter("c", DocViewerFilter())));
+            () => ds.ReadWriteTx(tx => tx.WriteCounter("c", DocViewerFilter()), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal("c", ex.CounterName);
     }
 
@@ -91,19 +91,19 @@ public class ReferenceDatastoreCounterTests
         {
             await tx.WriteCounter("c", DocViewerFilter());
             await tx.WriteCounter("c", DocViewerFilter());
-        }));
+        }, cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task DeleteCounter_ThenCount_Throws()
     {
         var ds = new ReferenceDatastore();
-        await ds.ReadWriteTx(tx => tx.WriteCounter("c", DocViewerFilter()));
-        var rev = await ds.ReadWriteTx(tx => tx.DeleteCounter("c"));
+        await ds.ReadWriteTx(tx => tx.WriteCounter("c", DocViewerFilter()), cancellationToken: TestContext.Current.CancellationToken);
+        var rev = await ds.ReadWriteTx(tx => tx.DeleteCounter("c"), cancellationToken: TestContext.Current.CancellationToken);
 
         await Assert.ThrowsAsync<CounterNotRegisteredException>(
-            () => ds.SnapshotReader(rev).CountRelationships("c"));
-        Assert.Null(await ds.SnapshotReader(rev).ReadCounterFilter("c"));
+            () => ds.SnapshotReader(rev).CountRelationships("c", TestContext.Current.CancellationToken));
+        Assert.Null(await ds.SnapshotReader(rev).ReadCounterFilter("c", TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public class ReferenceDatastoreCounterTests
     {
         var ds = new ReferenceDatastore();
         var ex = await Assert.ThrowsAsync<CounterNotRegisteredException>(
-            () => ds.ReadWriteTx(tx => tx.DeleteCounter("nope")));
+            () => ds.ReadWriteTx(tx => tx.DeleteCounter("nope"), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal("nope", ex.CounterName);
     }
 
@@ -119,11 +119,11 @@ public class ReferenceDatastoreCounterTests
     public async Task DeleteThenReRegister_Succeeds()
     {
         var ds = new ReferenceDatastore();
-        await ds.ReadWriteTx(tx => tx.WriteCounter("c", DocViewerFilter()));
-        await ds.ReadWriteTx(tx => tx.DeleteCounter("c"));
-        var rev = await ds.ReadWriteTx(tx => tx.WriteCounter("c", DocViewerFilter()));
+        await ds.ReadWriteTx(tx => tx.WriteCounter("c", DocViewerFilter()), cancellationToken: TestContext.Current.CancellationToken);
+        await ds.ReadWriteTx(tx => tx.DeleteCounter("c"), cancellationToken: TestContext.Current.CancellationToken);
+        var rev = await ds.ReadWriteTx(tx => tx.WriteCounter("c", DocViewerFilter()), cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.NotNull(await ds.SnapshotReader(rev).ReadCounterFilter("c"));
+        Assert.NotNull(await ds.SnapshotReader(rev).ReadCounterFilter("c", TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -132,44 +132,44 @@ public class ReferenceDatastoreCounterTests
         var ds = new ReferenceDatastore();
 
         await ds.ReadWriteTx(tx => tx.WriteRelationships(
-            [new RelationshipUpdate(Rel("document", "doc1", "viewer", "user", "alice"), UpdateOperation.Create)]));
-        var revRegistered = await ds.ReadWriteTx(tx => tx.WriteCounter("viewers", DocViewerFilter()));
+            [new RelationshipUpdate(Rel("document", "doc1", "viewer", "user", "alice"), UpdateOperation.Create)]), cancellationToken: TestContext.Current.CancellationToken);
+        var revRegistered = await ds.ReadWriteTx(tx => tx.WriteCounter("viewers", DocViewerFilter()), cancellationToken: TestContext.Current.CancellationToken);
 
         // A matching write increases the count at the newer snapshot only.
         var revAfterMatch = await ds.ReadWriteTx(tx => tx.WriteRelationships(
-            [new RelationshipUpdate(Rel("document", "doc2", "viewer", "user", "bob"), UpdateOperation.Create)]));
+            [new RelationshipUpdate(Rel("document", "doc2", "viewer", "user", "bob"), UpdateOperation.Create)]), cancellationToken: TestContext.Current.CancellationToken);
 
         // A non-matching write does not change the count.
         var revAfterNonMatch = await ds.ReadWriteTx(tx => tx.WriteRelationships(
-            [new RelationshipUpdate(Rel("document", "doc3", "editor", "user", "carol"), UpdateOperation.Create)]));
+            [new RelationshipUpdate(Rel("document", "doc3", "editor", "user", "carol"), UpdateOperation.Create)]), cancellationToken: TestContext.Current.CancellationToken);
 
         // A matching delete decreases the count at the newest snapshot.
         var revAfterDelete = await ds.ReadWriteTx(tx => tx.WriteRelationships(
-            [new RelationshipUpdate(Rel("document", "doc1", "viewer", "user", "alice"), UpdateOperation.Delete)]));
+            [new RelationshipUpdate(Rel("document", "doc1", "viewer", "user", "alice"), UpdateOperation.Delete)]), cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(1UL, await ds.SnapshotReader(revRegistered).CountRelationships("viewers"));
-        Assert.Equal(2UL, await ds.SnapshotReader(revAfterMatch).CountRelationships("viewers"));
-        Assert.Equal(2UL, await ds.SnapshotReader(revAfterNonMatch).CountRelationships("viewers"));
-        Assert.Equal(1UL, await ds.SnapshotReader(revAfterDelete).CountRelationships("viewers"));
+        Assert.Equal(1UL, await ds.SnapshotReader(revRegistered).CountRelationships("viewers", TestContext.Current.CancellationToken));
+        Assert.Equal(2UL, await ds.SnapshotReader(revAfterMatch).CountRelationships("viewers", TestContext.Current.CancellationToken));
+        Assert.Equal(2UL, await ds.SnapshotReader(revAfterNonMatch).CountRelationships("viewers", TestContext.Current.CancellationToken));
+        Assert.Equal(1UL, await ds.SnapshotReader(revAfterDelete).CountRelationships("viewers", TestContext.Current.CancellationToken));
 
         // The original snapshot is unchanged by all later writes.
-        Assert.Equal(1UL, await ds.SnapshotReader(revRegistered).CountRelationships("viewers"));
+        Assert.Equal(1UL, await ds.SnapshotReader(revRegistered).CountRelationships("viewers", TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task Counter_VisiblePerSnapshot_TombstonedAfterUnregister()
     {
         var ds = new ReferenceDatastore();
-        var revBefore = (await ds.HeadRevision()).Revision;
-        var revRegistered = await ds.ReadWriteTx(tx => tx.WriteCounter("c", DocViewerFilter()));
-        var revUnregistered = await ds.ReadWriteTx(tx => tx.DeleteCounter("c"));
+        var revBefore = (await ds.HeadRevision(TestContext.Current.CancellationToken)).Revision;
+        var revRegistered = await ds.ReadWriteTx(tx => tx.WriteCounter("c", DocViewerFilter()), cancellationToken: TestContext.Current.CancellationToken);
+        var revUnregistered = await ds.ReadWriteTx(tx => tx.DeleteCounter("c"), cancellationToken: TestContext.Current.CancellationToken);
 
         // Not visible before registration.
-        Assert.Null(await ds.SnapshotReader(revBefore).ReadCounterFilter("c"));
+        Assert.Null(await ds.SnapshotReader(revBefore).ReadCounterFilter("c", TestContext.Current.CancellationToken));
         // Visible at and after registration, before unregister.
-        Assert.NotNull(await ds.SnapshotReader(revRegistered).ReadCounterFilter("c"));
+        Assert.NotNull(await ds.SnapshotReader(revRegistered).ReadCounterFilter("c", TestContext.Current.CancellationToken));
         // Tombstoned after unregister.
-        Assert.Null(await ds.SnapshotReader(revUnregistered).ReadCounterFilter("c"));
+        Assert.Null(await ds.SnapshotReader(revUnregistered).ReadCounterFilter("c", TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -180,11 +180,11 @@ public class ReferenceDatastoreCounterTests
         {
             await tx.WriteCounter("a", DocViewerFilter());
             await tx.WriteCounter("b", DocViewerFilter());
-        });
-        var rev = await ds.ReadWriteTx(tx => tx.DeleteCounter("a"));
+        }, cancellationToken: TestContext.Current.CancellationToken);
+        var rev = await ds.ReadWriteTx(tx => tx.DeleteCounter("a"), cancellationToken: TestContext.Current.CancellationToken);
 
         var names = new List<string>();
-        await foreach (var c in ds.SnapshotReader(rev).LookupCounters())
+        await foreach (var c in ds.SnapshotReader(rev).LookupCounters(TestContext.Current.CancellationToken))
             names.Add(c.Name);
 
         Assert.Equal(["b"], names);

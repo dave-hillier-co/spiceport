@@ -43,18 +43,18 @@ public class ProjectionSequencerTests
         new ObjectAndRelation("doc", docId, "viewer"),
         new ObjectAndRelation("user", userId, CoreConstants.Ellipsis));
 
-    private static Task<IRevision> Write(IDatastore ds, Relationship rel, UpdateOperation op = UpdateOperation.Create) =>
-        ds.ReadWriteTx(tx => tx.WriteRelationships([new RelationshipUpdate(rel, op)]));
+    private static Task<IRevision> Write(CancellationToken cancellationToken, IDatastore ds, Relationship rel, UpdateOperation op = UpdateOperation.Create) =>
+        ds.ReadWriteTx(tx => tx.WriteRelationships([new RelationshipUpdate(rel, op)]), cancellationToken: cancellationToken);
 
     private static IDatastoreGrain Sequencer(MeshTestCluster cluster) =>
         cluster.GrainFactory.GetGrain<IDatastoreGrain>(IDatastoreGrain.Key);
 
     private static long Nanos(IRevision revision) => ((TimestampRevision)revision).TimestampNanosSinceEpoch;
 
-    private static async Task<List<string>> Collect(IAsyncEnumerable<Relationship> source)
+    private static async Task<List<string>> Collect(CancellationToken cancellationToken, IAsyncEnumerable<Relationship> source)
     {
         var rows = new List<string>();
-        await foreach (var rel in source)
+        await foreach (var rel in source.WithCancellation(cancellationToken))
             rows.Add(Canonical(rel));
         rows.Sort(StringComparer.Ordinal);
         return rows;
@@ -93,22 +93,22 @@ public class ProjectionSequencerTests
         {
             var res = $"k{i % 5}";
             var subj = $"u{i}";
-            await Write(ds, Row(res, subj));
+            await Write(TestContext.Current.CancellationToken, ds, Row(res, subj));
             Add(res, subj);
         }
 
         // Commit 68: delete a PRE-flush row (its tombstone must fold over the already-projected key).
-        await Write(ds, Row("k0", "u0"), UpdateOperation.Delete);
+        await Write(TestContext.Current.CancellationToken, ds, Row("k0", "u0"), UpdateOperation.Delete);
         expected["k0"].Remove("u0");
 
         // Commit 69: touch an existing pre-flush row (replace-in-place; the live set is unchanged).
-        await Write(ds, Row("k1", "u1"), UpdateOperation.Touch);
+        await Write(TestContext.Current.CancellationToken, ds, Row("k1", "u1"), UpdateOperation.Touch);
 
         // Commit 70: a key that never existed before the flush (pending-only at read time).
-        await Write(ds, Row("k9", "fresh"));
+        await Write(TestContext.Current.CancellationToken, ds, Row("k9", "fresh"));
         Add("k9", "fresh");
 
-        var head = (await ds.HeadRevision()).Revision;
+        var head = (await ds.HeadRevision(TestContext.Current.CancellationToken)).Revision;
 
         // Scan seam: the whole live set in one broad scan.
         var scanner = cluster.Services.GetRequiredService<ISnapshotScanner>();
@@ -116,7 +116,7 @@ public class ProjectionSequencerTests
             .SelectMany(kv => kv.Value.Select(subj => Canonical(Row(kv.Key, subj))))
             .OrderBy(s => s, StringComparer.Ordinal)
             .ToList();
-        var scanned = await Collect(scanner.Scan(
+        var scanned = await Collect(TestContext.Current.CancellationToken, scanner.Scan(
             new RelationshipsFilter { OptionalResourceType = "doc" }, head, CancellationToken.None));
         Assert.Equal(expectedAll, scanned);
 
@@ -124,21 +124,21 @@ public class ProjectionSequencerTests
         IGraphReader sharded = new ShardedGraphReader(cluster.GrainFactory, Nanos(head));
         foreach (var (res, subjects) in expected)
         {
-            var viaShard = await Collect(sharded.QueryRelationships(new RelationshipsFilter
+            var viaShard = await Collect(TestContext.Current.CancellationToken, sharded.QueryRelationships(new RelationshipsFilter
             {
                 OptionalResourceType = "doc",
                 OptionalResourceIds = [res],
-            }));
+            }, cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(subjects.Select(s => Canonical(Row(res, s))).ToList(), viaShard);
         }
-        Assert.Empty(await Collect(sharded.ReverseQueryRelationships(
-            new SubjectsFilter("user", OptionalSubjectIds: ["u0"]))));
+        Assert.Empty(await Collect(TestContext.Current.CancellationToken, sharded.ReverseQueryRelationships(
+            new SubjectsFilter("user", OptionalSubjectIds: ["u0"]), cancellationToken: TestContext.Current.CancellationToken)));
         Assert.Equal(
             [Canonical(Row("k1", "u1"))],
-            await Collect(sharded.ReverseQueryRelationships(new SubjectsFilter("user", OptionalSubjectIds: ["u1"]))));
+            await Collect(TestContext.Current.CancellationToken, sharded.ReverseQueryRelationships(new SubjectsFilter("user", OptionalSubjectIds: ["u1"]), cancellationToken: TestContext.Current.CancellationToken)));
         Assert.Equal(
             [Canonical(Row("k9", "fresh"))],
-            await Collect(sharded.ReverseQueryRelationships(new SubjectsFilter("user", OptionalSubjectIds: ["fresh"]))));
+            await Collect(TestContext.Current.CancellationToken, sharded.ReverseQueryRelationships(new SubjectsFilter("user", OptionalSubjectIds: ["fresh"]), cancellationToken: TestContext.Current.CancellationToken)));
 
         // The projection really ran: the pending tail was flushed at 64 events, so k0..k4 (all touched
         // before the flush) have projected state of their own, and the index lists them. k0's projected
@@ -247,7 +247,7 @@ public class ProjectionSequencerTests
         var updates = file.Relationships
             .Select(r => new RelationshipUpdate(r, UpdateOperation.Create))
             .ToList();
-        await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(updates));
+        await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(updates), cancellationToken: TestContext.Current.CancellationToken);
 
         var probe = file.Relationships[0];
 
@@ -261,7 +261,7 @@ public class ProjectionSequencerTests
             var filler = Relationship.Create(
                 probe.Resource with { ObjectId = $"thin-seq-filler-{i}" },
                 probe.Subject);
-            await Write(cluster.Datastore, filler);
+            await Write(TestContext.Current.CancellationToken, cluster.Datastore, filler);
         }
 
         var head = await Sequencer(cluster).GetHead();
@@ -272,13 +272,13 @@ public class ProjectionSequencerTests
         Assert.Equal(head.GcFloor, shard.GcFloor);
 
         // And the relabeled content is exact: it equals the snapshot reader's rows for the same key.
-        var viaReader = await Collect(cluster.Datastore
+        var viaReader = await Collect(TestContext.Current.CancellationToken, cluster.Datastore
             .SnapshotReader(new TimestampRevision(head.Head))
             .QueryRelationships(new RelationshipsFilter
             {
                 OptionalResourceType = probe.Resource.ObjectType,
                 OptionalResourceIds = [probe.Resource.ObjectId],
-            }));
+            }, cancellationToken: TestContext.Current.CancellationToken));
         var viaShard = shard.Rows
             .Where(r => r.DeletedRevision is null)
             .Select(r => Canonical(WireConvert.ToRelationship(r.Relationship)))
@@ -312,17 +312,17 @@ public class ProjectionSequencerTests
             new RelationshipUpdate(Row("cold", "carol"), UpdateOperation.Create),
             new RelationshipUpdate(Row("cold", "dead"), UpdateOperation.Create),
             new RelationshipUpdate(Row("x", "alice"), UpdateOperation.Create),
-        ]));
-        await Write(ds, Row("cold", "dead"), UpdateOperation.Delete);
+        ]), cancellationToken: TestContext.Current.CancellationToken);
+        await Write(TestContext.Current.CancellationToken, ds, Row("cold", "dead"), UpdateOperation.Delete);
 
         // Cross the flush boundary on OTHER keys: "cold"'s projected state (carol live + dead's
         // tombstone) is durable and nothing pending touches it — from here on "cold" is the clean key.
         for (var i = 0; i < 64; i++)
-            await Write(ds, Row($"f{i}", "filler"));
+            await Write(TestContext.Current.CancellationToken, ds, Row($"f{i}", "filler"));
 
         // Dirty a DIFFERENT key, then GC: Window=Zero makes the floor land at the current head, past
         // the tombstone — but "cold" is never touched, so its projection keeps the dead row lazily.
-        await Write(ds, Row("x", "alice"), UpdateOperation.Delete);
+        await Write(TestContext.Current.CancellationToken, ds, Row("x", "alice"), UpdateOperation.Delete);
         var floor = await grain.RunGc();
         Assert.NotNull(floor);
         Assert.True(floor > Nanos(rev1));
@@ -337,7 +337,7 @@ public class ProjectionSequencerTests
         // Below-floor pins are rejected outright — through the snapshot reader AND the shard mesh.
         await Assert.ThrowsAsync<RevisionNotFoundException>(async () =>
         {
-            await foreach (var _ in ds.SnapshotReader(rev1).QueryRelationships(new RelationshipsFilter()))
+            await foreach (var _ in ds.SnapshotReader(rev1).QueryRelationships(new RelationshipsFilter(), TestContext.Current.CancellationToken))
             {
             }
         });
@@ -348,16 +348,16 @@ public class ProjectionSequencerTests
 
         // Touch "cold" again and push another flush past it: this flush is where its projection
         // physically compacts (the tombstone is finally dropped from storage).
-        await Write(ds, Row("cold", "late"));
+        await Write(TestContext.Current.CancellationToken, ds, Row("cold", "late"));
         for (var i = 0; i < 64; i++)
-            await Write(ds, Row($"g{i}", "filler"));
+            await Write(TestContext.Current.CancellationToken, ds, Row($"g{i}", "filler"));
         var headBeforeRestart = await grain.GetHead();
 
         // Drop EVERY activation (grain state survives only in the storage provider), then re-read:
         // recovery over the compacted row must serve the same answers.
         var management = cluster.GrainFactory.GetGrain<IManagementGrain>(0);
-        await management.ForceActivationCollection(TimeSpan.Zero);
-        var stats = await management.GetDetailedGrainStatistics();
+        await management.ForceActivationCollection(TimeSpan.Zero, TestContext.Current.CancellationToken);
+        var stats = await management.GetDetailedGrainStatistics(null, null, TestContext.Current.CancellationToken);
         Assert.DoesNotContain(stats, s =>
             s.GrainType.ToString()!.Contains("datastoregrain", StringComparison.OrdinalIgnoreCase));
 
@@ -374,16 +374,16 @@ public class ProjectionSequencerTests
         IGraphReader sharded = new ShardedGraphReader(cluster.GrainFactory, headAfter.Head);
         Assert.Equal(
             new[] { Canonical(Row("cold", "carol")), Canonical(Row("cold", "late")) },
-            await Collect(sharded.QueryRelationships(new RelationshipsFilter
+            await Collect(TestContext.Current.CancellationToken, sharded.QueryRelationships(new RelationshipsFilter
             {
                 OptionalResourceType = "doc",
                 OptionalResourceIds = ["cold"],
-            })));
+            }, cancellationToken: TestContext.Current.CancellationToken)));
 
         // The below-floor rejection also survives recovery.
         await Assert.ThrowsAsync<RevisionNotFoundException>(async () =>
         {
-            await foreach (var _ in ds.SnapshotReader(rev1).QueryRelationships(new RelationshipsFilter()))
+            await foreach (var _ in ds.SnapshotReader(rev1).QueryRelationships(new RelationshipsFilter(), TestContext.Current.CancellationToken))
             {
             }
         });
@@ -430,12 +430,12 @@ public class ProjectionSequencerTests
         var ds = cluster.Datastore;
         var grain = Sequencer(cluster);
 
-        await Write(ds, Row("a", "alice"));
+        await Write(TestContext.Current.CancellationToken, ds, Row("a", "alice"));
 
         // Project "a" so the precondition can only be answered from its shard grain's projected state
         // (the partial base's projection path, not the pending overlay).
         for (var i = 0; i < 64; i++)
-            await Write(ds, Row($"pf{i}", "filler"));
+            await Write(TestContext.Current.CancellationToken, ds, Row($"pf{i}", "filler"));
 
         // Concrete List<string>s inside anything that rides a CommitRequest (see Guarded's note).
         var onA = WireConvert.ToFullFilter(new RelationshipsFilter
@@ -472,11 +472,11 @@ public class ProjectionSequencerTests
         var ds = cluster.Datastore;
         var grain = Sequencer(cluster);
 
-        await Write(ds, Row("a", "alice"));
+        await Write(TestContext.Current.CancellationToken, ds, Row("a", "alice"));
 
         // Flush so user:alice's reverse key lives only in its projected state at commit time.
         for (var i = 0; i < 64; i++)
-            await Write(ds, Row($"sf{i}", "filler"));
+            await Write(TestContext.Current.CancellationToken, ds, Row($"sf{i}", "filler"));
 
         // Concrete List<T>s inside anything that rides a CommitRequest (see Guarded's note).
         var subjectAlice = WireConvert.ToFullFilter(new RelationshipsFilter
@@ -558,14 +558,14 @@ public class ProjectionSequencerTests
                 OptionalResourceType = "doc",
                 OptionalResourceRelation = "viewer",
             });
-        });
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         // Cross TWO flush boundaries (64 and 128), capturing doc:m0's create revision for the
         // row-level gate below.
         IRevision? m0CreateRev = null;
         for (var i = 0; i < 130; i++)
         {
-            var rev = await Write(ds, Row($"m{i}", $"w{i}"));
+            var rev = await Write(TestContext.Current.CancellationToken, ds, Row($"m{i}", $"w{i}"));
             if (i == 0)
                 m0CreateRev = rev;
         }
@@ -573,49 +573,49 @@ public class ProjectionSequencerTests
         // A delete and a real GC event. The delete lands ABOVE the second (128-event) flush boundary,
         // making doc:m0's forward key TAIL-RESIDENT: recovery must take its projected state (the
         // create) and fold the pending delete on top.
-        var m0DeleteRev = await Write(ds, Row("m0", "w0"), UpdateOperation.Delete);
+        var m0DeleteRev = await Write(TestContext.Current.CancellationToken, ds, Row("m0", "w0"), UpdateOperation.Delete);
         var floor = await grain.RunGc();
         Assert.NotNull(floor);
 
         // The Watch cursor, then the two events it must replay after recovery.
-        var cursor = (await ds.HeadRevision()).Revision;
-        await Write(ds, Row("post-1", "zoe"));
-        await Write(ds, Row("post-2", "zed"));
+        var cursor = (await ds.HeadRevision(TestContext.Current.CancellationToken)).Revision;
+        await Write(TestContext.Current.CancellationToken, ds, Row("post-1", "zoe"));
+        await Write(TestContext.Current.CancellationToken, ds, Row("post-2", "zed"));
 
         // Pre-deactivation captures.
-        var headBefore = await ds.HeadRevision();
+        var headBefore = await ds.HeadRevision(TestContext.Current.CancellationToken);
         var floorBefore = (await grain.GetHead()).GcFloor;
         var readerBefore = ds.SnapshotReader(headBefore.Revision);
-        var liveBefore = await Collect(readerBefore.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" }));
-        var countBefore = await readerBefore.CountRelationships("doc_viewers");
+        var liveBefore = await Collect(TestContext.Current.CancellationToken, readerBefore.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" }, cancellationToken: TestContext.Current.CancellationToken));
+        var countBefore = await readerBefore.CountRelationships("doc_viewers", TestContext.Current.CancellationToken);
         IGraphReader shardedBefore = new ShardedGraphReader(cluster.GrainFactory, Nanos(headBefore.Revision));
-        var shardCaptureBefore = await Collect(shardedBefore.QueryRelationships(new RelationshipsFilter
+        var shardCaptureBefore = await Collect(TestContext.Current.CancellationToken, shardedBefore.QueryRelationships(new RelationshipsFilter
         {
             OptionalResourceType = "doc",
             OptionalResourceIds = ["plain", "caveated", "expiring", "m0", "post-1"],
-        }));
+        }, cancellationToken: TestContext.Current.CancellationToken));
 
         // Drop every activation; prove the sequencer's is gone before re-reading.
         var management = cluster.GrainFactory.GetGrain<IManagementGrain>(0);
-        await management.ForceActivationCollection(TimeSpan.Zero);
-        var stats = await management.GetDetailedGrainStatistics();
+        await management.ForceActivationCollection(TimeSpan.Zero, TestContext.Current.CancellationToken);
+        var stats = await management.GetDetailedGrainStatistics(null, null, TestContext.Current.CancellationToken);
         Assert.DoesNotContain(stats, s =>
             s.GrainType.ToString()!.Contains("datastoregrain", StringComparison.OrdinalIgnoreCase));
 
         // Head, schema hash, floor, counters: identical after recovery.
-        var headAfter = await ds.HeadRevision();
+        var headAfter = await ds.HeadRevision(TestContext.Current.CancellationToken);
         Assert.Equal(Nanos(headBefore.Revision), Nanos(headAfter.Revision));
         Assert.Equal(headBefore.SchemaHash, headAfter.SchemaHash);
         Assert.NotNull(headAfter.SchemaHash); // the stored-schema write is what made it non-null
         Assert.Equal(floorBefore, (await grain.GetHead()).GcFloor);
 
         var readerAfter = ds.SnapshotReader(headAfter.Revision);
-        Assert.Equal(liveBefore, await Collect(readerAfter.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" })));
-        Assert.Equal(countBefore, await readerAfter.CountRelationships("doc_viewers"));
-        var counterFilter = await readerAfter.ReadCounterFilter("doc_viewers");
+        Assert.Equal(liveBefore, await Collect(TestContext.Current.CancellationToken, readerAfter.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "doc" }, cancellationToken: TestContext.Current.CancellationToken)));
+        Assert.Equal(countBefore, await readerAfter.CountRelationships("doc_viewers", TestContext.Current.CancellationToken));
+        var counterFilter = await readerAfter.ReadCounterFilter("doc_viewers", TestContext.Current.CancellationToken);
         Assert.Equal("doc", counterFilter!.OptionalResourceType);
         Assert.Equal("viewer", counterFilter.OptionalResourceRelation);
-        var schemaAfter = await readerAfter.ReadStoredSchema();
+        var schemaAfter = await readerAfter.ReadStoredSchema(TestContext.Current.CancellationToken);
         Assert.True(schemaBytes.SequenceEqual(schemaAfter!));
 
         // Payload fidelity through recovery: caveat context and expiration byte-exact.
@@ -624,7 +624,7 @@ public class ProjectionSequencerTests
         {
             OptionalResourceType = "doc",
             OptionalResourceIds = ["caveated", "expiring"],
-        }))
+        }, TestContext.Current.CancellationToken))
             rels.Add(rel);
         var caveated = rels.Single(r => r.Resource.ObjectId == "caveated");
         Assert.Equal("is_active", caveated.OptionalCaveat!.CaveatName);
@@ -673,15 +673,16 @@ public class ProjectionSequencerTests
 
         // Sharded reads at head equal the pre-deactivation capture (m0 was deleted; post-1 present).
         IGraphReader shardedAfter = new ShardedGraphReader(cluster.GrainFactory, Nanos(headAfter.Revision));
-        Assert.Equal(shardCaptureBefore, await Collect(shardedAfter.QueryRelationships(new RelationshipsFilter
+        Assert.Equal(shardCaptureBefore, await Collect(TestContext.Current.CancellationToken, shardedAfter.QueryRelationships(new RelationshipsFilter
         {
             OptionalResourceType = "doc",
             OptionalResourceIds = ["plain", "caveated", "expiring", "m0", "post-1"],
-        })));
+        }, cancellationToken: TestContext.Current.CancellationToken)));
 
         // Watch resumes from the pre-deactivation cursor with exactly the two remaining events, in
         // order — served from the reactivated grain's rebuilt in-memory log tail.
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var replayed = new List<RevisionChange>();
         await foreach (var change in ds.Watch(cursor, new WatchOptions(WatchContent.Relationships), cts.Token))
         {
@@ -708,8 +709,8 @@ public class ProjectionSequencerTests
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var ds = cluster.Datastore;
-        var created = await Write(ds, Row("r", "alice"));
-        var deleted = await Write(ds, Row("r", "alice"), UpdateOperation.Delete);
+        var created = await Write(TestContext.Current.CancellationToken, ds, Row("r", "alice"));
+        var deleted = await Write(TestContext.Current.CancellationToken, ds, Row("r", "alice"), UpdateOperation.Delete);
         await Sequencer(cluster).FlushProjection();
 
         var shard = cluster.GrainFactory.GetGrain<IGraphShardGrain>(

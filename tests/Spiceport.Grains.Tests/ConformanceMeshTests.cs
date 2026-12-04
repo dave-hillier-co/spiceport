@@ -49,17 +49,12 @@ public class ConformanceMeshTests
 
         await using var cluster = await MeshTestCluster.CreateAsync(file.SchemaText);
 
-        await SeedRelationships(cluster.Datastore, file.Relationships);
+        await SeedRelationships(TestContext.Current.CancellationToken, cluster.Datastore, file.Relationships);
 
         var failures = new List<string>();
         foreach (var assertion in file.Assertions)
         {
-            var result = await cluster.Checker.Check(
-                assertion.Resource.ObjectType,
-                assertion.Resource.ObjectId,
-                assertion.Resource.Relation,
-                assertion.Subject,
-                assertion.CaveatContext);
+            var result = await cluster.Checker.Check(assertion.Resource.ObjectType, assertion.Resource.ObjectId, assertion.Resource.Relation, assertion.Subject, assertion.CaveatContext, ct: TestContext.Current.CancellationToken);
 
             var expected = assertion.ExpectedMembership;
             if (result.Verdict != expected)
@@ -73,7 +68,7 @@ public class ConformanceMeshTests
             $"{fileName} (through grain mesh): {failures.Count}/{file.Assertions.Count} assertion(s) failed:\n{string.Join('\n', failures)}");
     }
 
-    private static async Task SeedRelationships(
+    private static async Task SeedRelationships(CancellationToken cancellationToken,
         IDatastore datastore,
         ImmutableList<Relationship> relationships)
     {
@@ -86,6 +81,6 @@ public class ConformanceMeshTests
             .Select(r => new RelationshipUpdate(r, UpdateOperation.Create))
             .ToList();
 
-        await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates));
+        await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates), cancellationToken: cancellationToken);
     }
 }

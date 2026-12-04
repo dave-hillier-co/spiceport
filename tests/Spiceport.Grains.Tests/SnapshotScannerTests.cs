@@ -58,7 +58,7 @@ public class SnapshotScannerTests
     {
         await using var cluster = await ClusterWithRows();
         var scanner = cluster.Services.GetRequiredService<ISnapshotScanner>();
-        var head = (await cluster.Datastore.HeadRevision()).Revision;
+        var head = (await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken)).Revision;
         var reader = cluster.Datastore.SnapshotReader(head);
 
         var shapes = new (string Label, RelationshipsFilter Filter, int ExpectedCount)[]
@@ -78,8 +78,8 @@ public class SnapshotScannerTests
         var failures = new List<string>();
         foreach (var (label, filter, expectedCount) in shapes)
         {
-            var viaReader = await Collect(reader.QueryRelationships(filter));
-            var viaScanner = await Collect(scanner.Scan(filter, head, CancellationToken.None));
+            var viaReader = await Collect(TestContext.Current.CancellationToken, reader.QueryRelationships(filter, cancellationToken: TestContext.Current.CancellationToken));
+            var viaScanner = await Collect(TestContext.Current.CancellationToken, scanner.Scan(filter, head, CancellationToken.None));
             Assert.Equal(expectedCount, viaReader.Count);
             CompareSorted(viaReader, viaScanner, label, failures);
         }
@@ -130,9 +130,9 @@ public class SnapshotScannerTests
 
         await using var cluster = await MeshTestCluster.CreateAsync(GroupSchema);
         await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(
-            rows.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList()));
+            rows.Select(r => new RelationshipUpdate(r, UpdateOperation.Create)).ToList()), cancellationToken: TestContext.Current.CancellationToken);
         var scanner = cluster.Services.GetRequiredService<ISnapshotScanner>();
-        var head = (await cluster.Datastore.HeadRevision()).Revision;
+        var head = (await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken)).Revision;
         var reader = cluster.Datastore.SnapshotReader(head);
 
         var narrowed = new RelationshipsFilter
@@ -145,8 +145,8 @@ public class SnapshotScannerTests
             ],
         };
 
-        var viaReader = await Collect(reader.QueryRelationships(narrowed));
-        var viaScanner = await Collect(scanner.Scan(narrowed, head, CancellationToken.None));
+        var viaReader = await Collect(TestContext.Current.CancellationToken, reader.QueryRelationships(narrowed, cancellationToken: TestContext.Current.CancellationToken));
+        var viaScanner = await Collect(TestContext.Current.CancellationToken, scanner.Scan(narrowed, head, CancellationToken.None));
         var failures = new List<string>();
         CompareSorted(viaReader, viaScanner, "subject selector with relation filter", failures);
         Assert.True(failures.Count == 0, $"narrowed scan diverged:\n{string.Join('\n', failures)}");
@@ -154,7 +154,7 @@ public class SnapshotScannerTests
 
         // The relation filter genuinely narrowed: the same selector WITHOUT it also matches the
         // ellipsis-relation folder row the state holds.
-        var unfiltered = await Collect(scanner.Scan(
+        var unfiltered = await Collect(TestContext.Current.CancellationToken, scanner.Scan(
             new RelationshipsFilter
             {
                 OptionalSubjectsSelectors = [new SubjectsSelector("group", OptionalSubjectIds: ["eng"])],
@@ -184,21 +184,21 @@ public class SnapshotScannerTests
         var first = await cluster.Relationships.CountRelationships(new CountRelationshipsArgs("doc_viewers"));
         Assert.Equal(3UL, first.Count); // plan-a, plan-b and the wildcard spec viewer rows
 
-        var head1 = (await cluster.Datastore.HeadRevision()).Revision;
+        var head1 = (await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken)).Revision;
         Assert.Equal(first.Count, await scanner.CountRelationships("doc_viewers", head1, CancellationToken.None));
-        Assert.Equal(first.Count, await cluster.Datastore.SnapshotReader(head1).CountRelationships("doc_viewers"));
+        Assert.Equal(first.Count, await cluster.Datastore.SnapshotReader(head1).CountRelationships("doc_viewers", TestContext.Current.CancellationToken));
         Assert.NotNull(await scanner.ReadCounterFilter("doc_viewers", head1, CancellationToken.None));
         Assert.Contains("doc_viewers", await CollectCounterNames(scanner, head1));
 
         // A write matching the counter filter moves the RPC, scanner and reader counts identically.
         await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(
-            [new RelationshipUpdate(Row("doc", "plan-c", "viewer", "user", "dave"), UpdateOperation.Create)]));
+            [new RelationshipUpdate(Row("doc", "plan-c", "viewer", "user", "dave"), UpdateOperation.Create)]), cancellationToken: TestContext.Current.CancellationToken);
         var second = await cluster.Relationships.CountRelationships(new CountRelationshipsArgs("doc_viewers"));
         Assert.Equal(first.Count + 1, second.Count);
 
-        var head2 = (await cluster.Datastore.HeadRevision()).Revision;
+        var head2 = (await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken)).Revision;
         Assert.Equal(second.Count, await scanner.CountRelationships("doc_viewers", head2, CancellationToken.None));
-        Assert.Equal(second.Count, await cluster.Datastore.SnapshotReader(head2).CountRelationships("doc_viewers"));
+        Assert.Equal(second.Count, await cluster.Datastore.SnapshotReader(head2).CountRelationships("doc_viewers", TestContext.Current.CancellationToken));
 
         // Unregister through the RPC path: the RPC count now fails with the typed NotRegistered error
         // across the grain boundary, and the scanner agrees at the new head.
@@ -207,7 +207,7 @@ public class SnapshotScannerTests
             cluster.Relationships.CountRelationships(new CountRelationshipsArgs("doc_viewers")));
         Assert.Equal(CounterErrorKind.NotRegistered, ex.Kind);
 
-        var head3 = (await cluster.Datastore.HeadRevision()).Revision;
+        var head3 = (await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken)).Revision;
         await Assert.ThrowsAsync<CounterNotRegisteredException>(() =>
             scanner.CountRelationships("doc_viewers", head3, CancellationToken.None));
         Assert.Null(await scanner.ReadCounterFilter("doc_viewers", head3, CancellationToken.None));
@@ -233,23 +233,23 @@ public class SnapshotScannerTests
             Enumerable.Range(0, 30)
                 .Select(i => new RelationshipUpdate(
                     Row("doc", $"d{i:D3}", "viewer", "user", "alice"), UpdateOperation.Create))
-                .ToList()));
+                .ToList()), cancellationToken: TestContext.Current.CancellationToken);
 
         var args = new BulkExportRelationshipsArgs(
             new RelationshipsFilterWire("doc", null, null, null, null, null, null),
             Limit: 1000,
             Cursor: null);
 
-        var full = await CollectItems(cluster.RelationshipReads.BulkExportRelationships(args));
+        var full = await CollectItems(cluster.RelationshipReads.BulkExportRelationships(args, cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(30, full.Count);
 
         // A later matching write must be invisible to the resumed run (its cursor pins the revision).
         await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships(
-            [new RelationshipUpdate(Row("doc", "d999", "viewer", "user", "zzz"), UpdateOperation.Create)]));
+            [new RelationshipUpdate(Row("doc", "d999", "viewer", "user", "zzz"), UpdateOperation.Create)]), cancellationToken: TestContext.Current.CancellationToken);
 
         var mid = full.Count / 2;
         var resumed = await CollectItems(cluster.RelationshipReads.BulkExportRelationships(
-            args with { Cursor = full[mid].ResumeCursor }));
+            args with { Cursor = full[mid].ResumeCursor }, cancellationToken: TestContext.Current.CancellationToken));
 
         var expectedTail = full.Skip(mid + 1).ToList();
         Assert.Equal(expectedTail.Count, resumed.Count);
@@ -282,10 +282,10 @@ public class SnapshotScannerTests
         return names;
     }
 
-    private static async Task<List<string>> Collect(IAsyncEnumerable<Relationship> source)
+    private static async Task<List<string>> Collect(CancellationToken cancellationToken, IAsyncEnumerable<Relationship> source)
     {
         var rows = new List<string>();
-        await foreach (var rel in source)
+        await foreach (var rel in source.WithCancellation(cancellationToken))
             rows.Add(Canonical(rel));
         return rows;
     }

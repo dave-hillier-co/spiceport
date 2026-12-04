@@ -54,7 +54,7 @@ public class ValidationBlockTests
             var lookupSubjects = new LookupSubjectsEngine(compiled.Namespaces);
 
             var datastore = new ReferenceDatastore();
-            var revision = await LoadRelationships(datastore, file.Relationships);
+            var revision = await LoadRelationships(TestContext.Current.CancellationToken, datastore, file.Relationships);
             var reader = datastore.SnapshotReader(revision);
 
             foreach (var entry in file.Validations)
@@ -69,8 +69,8 @@ public class ValidationBlockTests
                 foreach (var group in byTypeAndRelation)
                 {
                     var (subjectType, subjectRelation) = group.Key;
-                    var found = await Collect(lookupSubjects.LookupSubjects(
-                        reader, entry.ObjectAndRelation, subjectType, subjectRelation));
+                    var found = await Collect(TestContext.Current.CancellationToken, lookupSubjects.LookupSubjects(
+                        reader, entry.ObjectAndRelation, subjectType, subjectRelation, cancellationToken: TestContext.Current.CancellationToken));
 
                     var actual = ToComparableSet(found);
                     var expected = ToComparableSet(group);
@@ -112,10 +112,10 @@ public class ValidationBlockTests
         return set;
     }
 
-    private static async Task<List<FoundSubject>> Collect(IAsyncEnumerable<FoundSubject> source)
+    private static async Task<List<FoundSubject>> Collect(CancellationToken cancellationToken, IAsyncEnumerable<FoundSubject> source)
     {
         var list = new List<FoundSubject>();
-        await foreach (var item in source)
+        await foreach (var item in source.WithCancellation(cancellationToken))
         {
             list.Add(item);
         }
@@ -123,13 +123,13 @@ public class ValidationBlockTests
         return list;
     }
 
-    private static async Task<IRevision> LoadRelationships(
+    private static async Task<IRevision> LoadRelationships(CancellationToken cancellationToken,
         ReferenceDatastore datastore,
         ImmutableList<Relationship> relationships)
     {
         if (relationships.Count == 0)
         {
-            var head = await datastore.HeadRevision();
+            var head = await datastore.HeadRevision(cancellationToken: cancellationToken);
             return head.Revision;
         }
 
@@ -137,6 +137,6 @@ public class ValidationBlockTests
             .Select(r => new RelationshipUpdate(r, UpdateOperation.Create))
             .ToList();
 
-        return await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates));
+        return await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates), cancellationToken: cancellationToken);
     }
 }

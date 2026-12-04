@@ -200,6 +200,7 @@ public class RequestValidationWiringTests
 
     // The ExperimentalService aliases validate their OWN request type before sharing the v1 code path, so a
     // violation names the experimental message, as SpiceDB's interceptors report it.
+#pragma warning disable CS0612 // Exercise the deprecated RPC aliases and their own request validation contracts.
     [Fact]
     public Task BulkCheckPermission_names_its_own_request_type() => AssertRejected(
         () => Experimental.BulkCheckPermission(
@@ -250,6 +251,8 @@ public class RequestValidationWiringTests
                 new V1::ExperimentalDependentRelationsRequest { Consistency = new V1::Consistency() }, FakeServerCallContext.Default),
             unhandled, StatusCode.Internal);
     }
+
+#pragma warning restore CS0612
 
     private sealed class DiscardingStreamWriter<T> : IServerStreamWriter<T>
     {

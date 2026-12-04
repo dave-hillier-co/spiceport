@@ -161,14 +161,10 @@ public class GraphLocalityPlacementTests
 
         await SeedRecursiveCorpus(cluster);
 
-        var member = await cluster.Checker.Check(
-            "srrr/resource", "someresource", "viewer",
-            new ObjectAndRelation("srrr/user", "someguy", CoreConstants.Ellipsis), null);
+        var member = await cluster.Checker.Check("srrr/resource", "someresource", "viewer", new ObjectAndRelation("srrr/user", "someguy", CoreConstants.Ellipsis), null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.Member, member.Verdict);
 
-        var nonMember = await cluster.Checker.Check(
-            "srrr/resource", "someresource", "viewer",
-            new ObjectAndRelation("srrr/user", "stranger", CoreConstants.Ellipsis), null);
+        var nonMember = await cluster.Checker.Check("srrr/resource", "someresource", "viewer", new ObjectAndRelation("srrr/user", "stranger", CoreConstants.Ellipsis), null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.NotMember, nonMember.Verdict);
     }
 
@@ -256,14 +252,12 @@ public class GraphLocalityPlacementTests
                     new ObjectAndRelation("group", "g1", "direct_member"),
                     new ObjectAndRelation("user", "u", CoreConstants.Ellipsis)),
                 UpdateOperation.Create),
-        }));
+        }), cancellationToken: TestContext.Current.CancellationToken);
 
-        var member = await cluster.Checker.Check(
-            "group", "g0", "member", new ObjectAndRelation("user", "u", CoreConstants.Ellipsis), null);
+        var member = await cluster.Checker.Check("group", "g0", "member", new ObjectAndRelation("user", "u", CoreConstants.Ellipsis), null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.Member, member.Verdict);
 
-        var nonMember = await cluster.Checker.Check(
-            "group", "g0", "member", new ObjectAndRelation("user", "someone-else", CoreConstants.Ellipsis), null);
+        var nonMember = await cluster.Checker.Check("group", "g0", "member", new ObjectAndRelation("user", "someone-else", CoreConstants.Ellipsis), null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.NotMember, nonMember.Verdict);
     }
 }

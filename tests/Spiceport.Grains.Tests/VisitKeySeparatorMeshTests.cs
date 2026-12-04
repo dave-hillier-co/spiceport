@@ -38,11 +38,9 @@ public class VisitKeySeparatorMeshTests
                     new ObjectAndRelation("group", "c", "member"),
                     new ObjectAndRelation("user", "x", CoreConstants.Ellipsis)),
                 UpdateOperation.Create),
-        ]));
+        ]), cancellationToken: TestContext.Current.CancellationToken);
 
-        var result = await cluster.Checker.Check(
-            "group", "a\u001Fb", "member",
-            new ObjectAndRelation("user", "x", CoreConstants.Ellipsis), null);
+        var result = await cluster.Checker.Check("group", "a\u001Fb", "member", new ObjectAndRelation("user", "x", CoreConstants.Ellipsis), null, ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(Membership.Member, result.Verdict);
     }

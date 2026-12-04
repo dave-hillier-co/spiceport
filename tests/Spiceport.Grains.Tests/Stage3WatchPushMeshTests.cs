@@ -37,9 +37,10 @@ public class Stage3WatchPushMeshTests
         var watcher = new GrainBackedDatastore(gf, watcherHub);
         var committer = new GrainBackedDatastore(gf, committerHub);
 
-        var head = (await watcher.HeadRevision()).Revision;
+        var head = (await watcher.HeadRevision(TestContext.Current.CancellationToken)).Revision;
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(20));
         var first = new TaskCompletionSource<RevisionChange>(TaskCreationOptions.RunContinuationsAsynchronously);
         var consume = Task.Run(async () =>
         {
@@ -48,12 +49,12 @@ public class Stage3WatchPushMeshTests
                 first.TrySetResult(change);
                 break;
             }
-        });
+        }, TestContext.Current.CancellationToken);
 
         // Let the stream park and the hub's first heartbeat register the observer, then commit and time it.
         await Task.Delay(500, cts.Token);
         var sw = Stopwatch.StartNew();
-        await committer.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("doc1", "alice") }));
+        await committer.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("doc1", "alice") }), cancellationToken: TestContext.Current.CancellationToken);
 
         var observed = await first.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
         sw.Stop();
@@ -84,9 +85,10 @@ public class Stage3WatchPushMeshTests
         var watcher = new GrainBackedDatastore(gf, watcherHub);
         var committer = new GrainBackedDatastore(gf, committerHub);
 
-        var head = (await watcher.HeadRevision()).Revision;
+        var head = (await watcher.HeadRevision(TestContext.Current.CancellationToken)).Revision;
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var first = new TaskCompletionSource<RevisionChange>(TaskCreationOptions.RunContinuationsAsynchronously);
         var consume = Task.Run(async () =>
         {
@@ -95,13 +97,13 @@ public class Stage3WatchPushMeshTests
                 first.TrySetResult(change);
                 break;
             }
-        });
+        }, TestContext.Current.CancellationToken);
 
         // Park the stream, then drop every activation (and with it the grain's observer registrations).
         await Task.Delay(500, cts.Token);
-        await gf.GetGrain<IManagementGrain>(0).ForceActivationCollection(TimeSpan.Zero);
+        await gf.GetGrain<IManagementGrain>(0).ForceActivationCollection(TimeSpan.Zero, TestContext.Current.CancellationToken);
 
-        await committer.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("doc2", "bob") }));
+        await committer.ReadWriteTx(tx => tx.WriteRelationships(new[] { Create("doc2", "bob") }), cancellationToken: TestContext.Current.CancellationToken);
 
         var observed = await first.Task.WaitAsync(TimeSpan.FromSeconds(15), cts.Token);
         await cts.CancelAsync();

@@ -147,6 +147,12 @@ dotnet test tests/Spiceport.Conformance.Tests  # the SpiceDB conformance corpus 
   standing: attended and manual, never invoked from tests/.
 - Cluster-using tests share a non-parallel xUnit collection (the test cluster passes schema via
   a process-wide static).
+- Pass `TestContext.Current.CancellationToken` into cancellable test operations. Test helpers take
+  and propagate an explicit token; link per-test timeout/manual-cancellation sources to the test token.
+  Keep teardown independent of test cancellation so clusters and containers are always disposed.
+- `CS0612`, `CS8600`, `CS8602`, `xUnit1026`, `xUnit1051` and `xUnit2012` are build errors.
+  Retain deprecated authzed wire fields/RPC aliases needed for client compatibility; suppress `CS0612`
+  only around those intentional accesses with an explanation, never across an entire project.
 
 ## Protos
 

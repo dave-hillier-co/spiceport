@@ -40,7 +40,7 @@ public class AuthzedPermissionsV1ServiceTests
             cluster.ReverseOps, cluster.RelationshipReads,
             cluster.Services.GetRequiredService<ISchemaProvider>());
 
-    private static async Task SeedAsync(IDatastore datastore, params (string res, string rel, string subj)[] tuples)
+    private static async Task SeedAsync(CancellationToken cancellationToken, IDatastore datastore, params (string res, string rel, string subj)[] tuples)
     {
         var updates = tuples
             .Select(t => new CoreRelationshipUpdate(
@@ -49,17 +49,17 @@ public class AuthzedPermissionsV1ServiceTests
                     new ObjectAndRelation("user", t.subj, CoreConstants.Ellipsis)),
                 UpdateOperation.Touch))
             .ToList();
-        await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates));
+        await datastore.ReadWriteTx(tx => tx.WriteRelationships(updates), cancellationToken: cancellationToken);
     }
 
-    private static async Task SeedCaveatedViewerAsync(IDatastore datastore, string res, string subj)
+    private static async Task SeedCaveatedViewerAsync(CancellationToken cancellationToken, IDatastore datastore, string res, string subj)
     {
         var rel = CoreRelationship.Create(
             new ObjectAndRelation("document", res, "viewer"),
             new ObjectAndRelation("user", subj, CoreConstants.Ellipsis),
             new ContextualizedCaveat("over_limit", null));
         await datastore.ReadWriteTx(tx => tx.WriteRelationships(
-            new List<CoreRelationshipUpdate> { new(rel, UpdateOperation.Touch) }));
+            new List<CoreRelationshipUpdate> { new(rel, UpdateOperation.Touch) }), cancellationToken: cancellationToken);
     }
 
     private static V1::SubjectReference UserSubject(string id) => new()
@@ -71,7 +71,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task CheckPermission_member_has_permission()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"));
 
         var resp = await Service(cluster).CheckPermission(new V1::CheckPermissionRequest
         {
@@ -89,7 +89,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task CheckPermission_non_member_no_permission()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"));
 
         var resp = await Service(cluster).CheckPermission(new V1::CheckPermissionRequest
         {
@@ -164,7 +164,7 @@ public class AuthzedPermissionsV1ServiceTests
         // NewWildcardNotAllowedErr -> InvalidArgument). It must be rejected up front rather than
         // silently evaluated (where it could even match a stored wildcard tuple).
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"));
 
         var ex = await Assert.ThrowsAsync<RpcException>(() => Service(cluster).CheckPermission(
             new V1::CheckPermissionRequest
@@ -187,7 +187,7 @@ public class AuthzedPermissionsV1ServiceTests
         // wildcard ("*") check subject in one item must therefore error ONLY that pair; valid items still
         // return their verdict.
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"));
 
         var req = new V1::CheckBulkPermissionsRequest();
         req.Items.Add(BulkItem("readme", "view", "alice"));
@@ -238,7 +238,7 @@ public class AuthzedPermissionsV1ServiceTests
         // as ERROR_REASON_UNKNOWN_DEFINITION in the pair's error (FailedPrecondition code), not a whole-RPC
         // failure and not a silent NO_PERMISSION verdict. The other (valid) pair still returns its verdict.
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"));
 
         var req = new V1::CheckBulkPermissionsRequest();
         req.Items.Add(BulkItem("readme", "view", "alice"));
@@ -266,7 +266,7 @@ public class AuthzedPermissionsV1ServiceTests
         // An unknown relation/permission on a known definition is ERROR_REASON_UNKNOWN_RELATION_OR_PERMISSION
         // per pair (FailedPrecondition code), again leaving sibling valid pairs untouched.
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"));
 
         var req = new V1::CheckBulkPermissionsRequest();
         req.Items.Add(BulkItem("readme", "nonexistent_perm", "alice"));
@@ -871,7 +871,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task CheckPermission_caveated_missing_context_populates_partial_caveat_info()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedCaveatedViewerAsync(cluster.Datastore, "readme", "alice");
+        await SeedCaveatedViewerAsync(TestContext.Current.CancellationToken, cluster.Datastore, "readme", "alice");
 
         // No context supplied: the caveat cannot be fully evaluated -> conditional + missing fields.
         var resp = await Service(cluster).CheckPermission(new V1::CheckPermissionRequest
@@ -942,7 +942,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task WriteRelationships_precondition_must_match_success_and_failure()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"));
 
         // MUST_MATCH on an existing relationship -> success.
         var ok = WriteReq(V1::RelationshipUpdate.Types.Operation.Touch, "readme", "bob");
@@ -970,7 +970,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task WriteRelationships_precondition_must_not_match_failure()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"));
 
         var req = WriteReq(V1::RelationshipUpdate.Types.Operation.Touch, "readme", "bob");
         req.OptionalPreconditions.Add(new V1::Precondition
@@ -988,7 +988,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task ReadRelationships_streams_all_with_read_at_and_nested_subject_filter()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("readme", "viewer", "alice"),
             ("readme", "viewer", "bob"),
             ("readme", "editor", "carol"));
@@ -1136,7 +1136,7 @@ public class AuthzedPermissionsV1ServiceTests
         // SpiceDB returns at most optional_limit relationships, each with an after_result_cursor that
         // optional_cursor resumes from.
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("readme", "viewer", "alice"), ("readme", "viewer", "bob"), ("readme", "viewer", "carol"));
 
         var first = new CollectingStreamWriter<V1::ReadRelationshipsResponse>();
@@ -1166,7 +1166,7 @@ public class AuthzedPermissionsV1ServiceTests
     {
         // SpiceDB: cursor.Decode fails -> InvalidCursorError (INVALID_ARGUMENT), never an empty OK stream.
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"));
 
         var ex = await Assert.ThrowsAsync<RpcException>(() => Service(cluster).ReadRelationships(
             new V1::ReadRelationshipsRequest
@@ -1186,7 +1186,7 @@ public class AuthzedPermissionsV1ServiceTests
         // SpiceDB binds the cursor to a hash of the request (filter, consistency, limit): a cursor minted
         // for another call is rejected with ErrHashMismatch.
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"), ("readme", "viewer", "bob"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"), ("readme", "viewer", "bob"));
 
         var first = new CollectingStreamWriter<V1::ReadRelationshipsResponse>();
         await Service(cluster).ReadRelationships(
@@ -1229,7 +1229,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task ReadRelationships_after_result_cursor_is_opaque()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"));
 
         var read = new CollectingStreamWriter<V1::ReadRelationshipsResponse>();
         await Service(cluster).ReadRelationships(
@@ -1245,7 +1245,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task DeleteRelationships_partial_deletion_honours_optional_limit()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("readme", "viewer", "alice"), ("readme", "viewer", "bob"), ("readme", "viewer", "carol"));
 
         var partial = await Service(cluster).DeleteRelationships(new V1::DeleteRelationshipsRequest
@@ -1276,7 +1276,7 @@ public class AuthzedPermissionsV1ServiceTests
     {
         // SpiceDB CouldNotTransactionallyDeleteErr -> INVALID_ARGUMENT, nothing deleted.
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("readme", "viewer", "alice"), ("readme", "viewer", "bob"), ("readme", "viewer", "carol"));
 
         var ex = await Assert.ThrowsAsync<RpcException>(() => Service(cluster).DeleteRelationships(
@@ -1297,7 +1297,7 @@ public class AuthzedPermissionsV1ServiceTests
         Assert.Equal(0, await CountStoredAsync(cluster, "document"));
 
         // Under the limit it reports COMPLETE.
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"));
         var under = await Service(cluster).DeleteRelationships(
             new V1::DeleteRelationshipsRequest { RelationshipFilter = ReadmeFilter(), OptionalLimit = 3 },
             FakeServerCallContext.Default);
@@ -1311,7 +1311,7 @@ public class AuthzedPermissionsV1ServiceTests
         // SpiceDB evaluates optional_preconditions before the limit+1 count, so a request that fails
         // both is FAILED_PRECONDITION, not CouldNotTransactionallyDelete's INVALID_ARGUMENT.
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("readme", "viewer", "alice"), ("readme", "viewer", "bob"), ("readme", "viewer", "carol"));
 
         var request = new V1::DeleteRelationshipsRequest { RelationshipFilter = ReadmeFilter(), OptionalLimit = 2 };
@@ -1332,7 +1332,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task DeleteRelationships_transactional_limit_is_checked_after_a_passing_precondition()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("readme", "viewer", "alice"), ("readme", "viewer", "bob"), ("readme", "viewer", "carol"));
 
         var request = new V1::DeleteRelationshipsRequest { RelationshipFilter = ReadmeFilter(), OptionalLimit = 2 };
@@ -1429,7 +1429,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task DeleteRelationships_deletes_matching_and_returns_token()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"), ("readme", "viewer", "bob"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"), ("readme", "viewer", "bob"));
 
         var resp = await Service(cluster).DeleteRelationships(new V1::DeleteRelationshipsRequest
         {
@@ -1450,7 +1450,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task DeleteRelationships_precondition_failure_is_failed_precondition()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"));
 
         var req = new V1::DeleteRelationshipsRequest
         {
@@ -1543,7 +1543,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task LookupResources_streams_accessible_resources()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("doc1", "viewer", "alice"),
             ("doc2", "editor", "alice"),
             ("doc3", "viewer", "bob"));
@@ -1598,7 +1598,7 @@ public class AuthzedPermissionsV1ServiceTests
         // exist, with no limit condition (internal/services/v1/permissions.go). An unlimited stream must be
         // resumable from any item — on the Leopard path (walk on) as well as the live traversal.
         await using var cluster = await MeshTestCluster.CreateAsync(Schema, useMembershipWalk: useMembershipWalk);
-        await SeedAsync(cluster.Datastore, LookupSeed);
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, LookupSeed);
 
         var writer = new CollectingStreamWriter<V1::LookupResourcesResponse>();
         await Service(cluster).LookupResources(AliceViewLookup(), writer, FakeServerCallContext.Default);
@@ -1613,7 +1613,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task LookupResources_unlimited_resume_from_mid_stream_cursor_yields_the_remainder(bool useMembershipWalk)
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema, useMembershipWalk: useMembershipWalk);
-        await SeedAsync(cluster.Datastore, LookupSeed);
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, LookupSeed);
 
         var full = new CollectingStreamWriter<V1::LookupResourcesResponse>();
         await Service(cluster).LookupResources(AliceViewLookup(), full, FakeServerCallContext.Default);
@@ -1633,8 +1633,7 @@ public class AuthzedPermissionsV1ServiceTests
 
             // Resuming never re-emits an item already delivered before the cursor (beyond the per-entrypoint
             // repeats the live traversal emits within one stream).
-            Assert.All(resumed.Collected, r => Assert.True(
-                full.Collected.Skip(k).Any(f => f.ResourceObjectId == r.ResourceObjectId)));
+            Assert.All(resumed.Collected, r => Assert.Contains(full.Collected.Skip(k), f => f.ResourceObjectId == r.ResourceObjectId));
         }
     }
 
@@ -1647,7 +1646,7 @@ public class AuthzedPermissionsV1ServiceTests
         List<string> firstIds;
         await using (var walkOn = await MeshTestCluster.CreateAsync(Schema, useMembershipWalk: true))
         {
-            await SeedAsync(walkOn.Datastore, LookupSeed);
+            await SeedAsync(TestContext.Current.CancellationToken, walkOn.Datastore, LookupSeed);
             var full = new CollectingStreamWriter<V1::LookupResourcesResponse>();
             await Service(walkOn).LookupResources(AliceViewLookup(), full, FakeServerCallContext.Default);
             cursor = full.Collected[2].AfterResultCursor.Token;
@@ -1658,7 +1657,7 @@ public class AuthzedPermissionsV1ServiceTests
         Assert.StartsWith("C:", System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(cursor)), StringComparison.Ordinal);
 
         await using var walkOff = await MeshTestCluster.CreateAsync(Schema, useMembershipWalk: false);
-        await SeedAsync(walkOff.Datastore, LookupSeed);
+        await SeedAsync(TestContext.Current.CancellationToken, walkOff.Datastore, LookupSeed);
         var resumed = new CollectingStreamWriter<V1::LookupResourcesResponse>();
         await Service(walkOff).LookupResources(AliceViewLookup(cursor), resumed, FakeServerCallContext.Default);
 
@@ -1678,7 +1677,7 @@ public class AuthzedPermissionsV1ServiceTests
         string cursor;
         await using (var walkOn = await MeshTestCluster.CreateAsync(Schema, useMembershipWalk: true))
         {
-            await SeedAsync(walkOn.Datastore, LookupSeed);
+            await SeedAsync(TestContext.Current.CancellationToken, walkOn.Datastore, LookupSeed);
             var full = new CollectingStreamWriter<V1::LookupResourcesResponse>();
             await Service(walkOn).LookupResources(AliceViewLookup(), full, FakeServerCallContext.Default);
             Assert.Equal("doc1", full.Collected[0].ResourceObjectId);
@@ -1686,7 +1685,7 @@ public class AuthzedPermissionsV1ServiceTests
         }
 
         await using var walkOff = await MeshTestCluster.CreateAsync(Schema, useMembershipWalk: false);
-        await SeedAsync(walkOff.Datastore, LookupSeed);
+        await SeedAsync(TestContext.Current.CancellationToken, walkOff.Datastore, LookupSeed);
 
         var pages = new List<List<string>>();
         for (var guard = 0; guard < 10; guard++)
@@ -1710,7 +1709,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task LookupSubjects_populates_modern_and_deprecated_fields()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"), ("readme", "editor", "bob"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"), ("readme", "editor", "bob"));
 
         var writer = new CollectingStreamWriter<V1::LookupSubjectsResponse>();
         await Service(cluster).LookupSubjects(new V1::LookupSubjectsRequest
@@ -1724,19 +1723,21 @@ public class AuthzedPermissionsV1ServiceTests
         Assert.Equal(new[] { "alice", "bob" }, ids);
 
         // Both the modern ResolvedSubject and the deprecated mirror fields are populated.
+#pragma warning disable CS0612 // Verify the legacy fields consumed by older authzed clients.
         Assert.All(writer.Collected, r =>
         {
             Assert.Equal(r.SubjectObjectId, r.Subject.SubjectObjectId);
             Assert.Equal(V1::LookupPermissionship.HasPermission, r.Subject.Permissionship);
             Assert.Equal(V1::LookupPermissionship.HasPermission, r.Permissionship);
         });
+#pragma warning restore CS0612
     }
 
     [Fact]
     public async Task ExpandPermissionTree_returns_union_tree_with_leaves()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"), ("readme", "editor", "bob"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"), ("readme", "editor", "bob"));
 
         var resp = await Service(cluster).ExpandPermissionTree(new V1::ExpandPermissionTreeRequest
         {
@@ -1775,7 +1776,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task CheckBulkPermissions_preserves_item_order_with_one_token()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("readme", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("readme", "viewer", "alice"));
 
         var req = new V1::CheckBulkPermissionsRequest();
         req.Items.Add(BulkItem("readme", "view", "alice")); // member
@@ -1804,7 +1805,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task CheckBulkPermissions_caveated_item_carries_partial_caveat_info()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedCaveatedViewerAsync(cluster.Datastore, "readme", "alice");
+        await SeedCaveatedViewerAsync(TestContext.Current.CancellationToken, cluster.Datastore, "readme", "alice");
 
         var req = new V1::CheckBulkPermissionsRequest();
         req.Items.Add(BulkItem("readme", "view", "alice"));
@@ -1896,7 +1897,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task ImportBulkRelationships_preexisting_row_is_already_exists()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore, ("doc1", "viewer", "alice"));
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore, ("doc1", "viewer", "alice"));
 
         var reader = new FakeAsyncStreamReader<V1::ImportBulkRelationshipsRequest>(
             ImportBatch(("doc1", "alice"), ("doc2", "bob")));
@@ -1923,7 +1924,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task ExportBulkRelationships_pages_all_over_one_snapshot()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("doc1", "viewer", "alice"),
             ("doc2", "viewer", "bob"),
             ("doc3", "editor", "carol"),
@@ -1953,7 +1954,7 @@ public class AuthzedPermissionsV1ServiceTests
     public async Task ExportBulkRelationships_filter_narrows_results()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        await SeedAsync(cluster.Datastore,
+        await SeedAsync(TestContext.Current.CancellationToken, cluster.Datastore,
             ("doc1", "viewer", "alice"),
             ("doc1", "editor", "bob"),
             ("doc2", "viewer", "carol"));

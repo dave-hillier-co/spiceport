@@ -632,6 +632,8 @@ public sealed class AuthzedPermissionsV1Service(
                     partial.MissingRequiredContext.AddRange(s.Permissionship.MissingContextParams);
                 }
 
+                // Older authzed clients still read these mirror fields. Keep both wire representations.
+#pragma warning disable CS0612 // Intentional compatibility with the deprecated LookupSubjects fields.
                 var resp = new V1::LookupSubjectsResponse
                 {
                     LookedUpAt = new V1::ZedToken { Token = item.LookedUpAtToken },
@@ -650,6 +652,7 @@ public sealed class AuthzedPermissionsV1Service(
                     resp.Subject.PartialCaveatInfo = partial;
                     resp.PartialCaveatInfo = partial.Clone();
                 }
+#pragma warning restore CS0612
                 await responseStream.WriteAsync(resp);
 
                 // The cap is a *concrete* limit: wildcards do not count against it.

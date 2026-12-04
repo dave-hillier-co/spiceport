@@ -59,8 +59,7 @@ public class DispatchMeshMetricsTests
         await SeedChain(cluster.Datastore, depth: 20);
 
         cluster.ResetMetrics();
-        var result = await cluster.Checker.Check(
-            "group", "g0", "member", new ObjectAndRelation("user", "u", CoreConstants.Ellipsis), null);
+        var result = await cluster.Checker.Check("group", "g0", "member", new ObjectAndRelation("user", "u", CoreConstants.Ellipsis), null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.Member, result.Verdict);
 
         var m = cluster.MetricsSnapshot();
@@ -89,8 +88,7 @@ public class DispatchMeshMetricsTests
         await SeedChain(cluster.Datastore, depth: 30);
 
         cluster.ResetMetrics();
-        var result = await cluster.Checker.Check(
-            "group", "g0", "member", new ObjectAndRelation("user", "u", CoreConstants.Ellipsis), null);
+        var result = await cluster.Checker.Check("group", "g0", "member", new ObjectAndRelation("user", "u", CoreConstants.Ellipsis), null, ct: TestContext.Current.CancellationToken);
         Assert.Equal(Membership.Member, result.Verdict);
 
         // With shard co-location OFF (the default), the graph grains' placement director is a uniform

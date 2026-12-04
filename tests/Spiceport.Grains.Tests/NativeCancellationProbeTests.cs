@@ -88,12 +88,12 @@ public sealed class NativeCancellationProbeTests
         await using var cluster = await CreateClusterAsync(siloCount: 1);
         var grain = cluster.GrainFactory.GetGrain<INativeCancellationProbeGrain>("same-silo");
 
-        using var cts = new CancellationTokenSource();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var call = grain.DelayHonoringCancellation(60_000, cts.Token);
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => call.WaitAsync(TimeSpan.FromSeconds(10)));
+            () => call.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -117,11 +117,11 @@ public sealed class NativeCancellationProbeTests
 
         Assert.NotNull(remote);
 
-        using var cts = new CancellationTokenSource();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var call = remote!.DelayHonoringCancellation(60_000, cts.Token);
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => call.WaitAsync(TimeSpan.FromSeconds(10)));
+            () => call.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
     }
 }

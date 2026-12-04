@@ -89,6 +89,7 @@ public sealed class DatastoreStateWireRoundTripTests
         var bytes = serializer.SerializeToArray(state);
         var restored = serializer.Deserialize(bytes);
 
+        Assert.NotNull(restored);
         Assert.Equal(state.HeadRevision, restored.HeadRevision);
 
         // Relationships: structural element-wise (record equality on RelationshipWire compares the

@@ -69,7 +69,7 @@ public class LogWatchHubSchemaApplyTests
 
         hub.EnsureStarted();
 
-        Assert.Equal("schema-A", await applied.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal("schema-A", await applied.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         Assert.True(grain.ReadSchemaAtCalls >= 2, $"expected a second ReadSchemaAt, saw {grain.ReadSchemaAtCalls}");
     }
 
@@ -97,17 +97,24 @@ public class LogWatchHubSchemaApplyTests
         });
 
         // Push of h2 swaps the provider, then stalls before recording.
-        var pushH2 = Task.Run(() => hub.SchemaAdvanced(Bytes("schema-2"), "h2"));
-        Assert.True(h2Swapped.Wait(TimeSpan.FromSeconds(10)));
+        var pushH2 = Task.Run(() => hub.SchemaAdvanced(Bytes("schema-2"), "h2"), TestContext.Current.CancellationToken);
+        Task applyH1;
+        try
+        {
+            Assert.True(h2Swapped.Wait(TimeSpan.FromSeconds(10), cancellationToken: TestContext.Current.CancellationToken));
 
-        // A stale heartbeat-style apply of h1 runs meanwhile. Allow it to finish if it can; with apply and
-        // record atomic it waits for the h2 apply instead.
-        var applyH1 = Task.Run(() => hub.SchemaAdvanced(Bytes("schema-1"), "h1"));
-        await Task.WhenAny(applyH1, Task.Delay(TimeSpan.FromMilliseconds(300)));
-
-        releaseH2.Set();
-        await pushH2.WaitAsync(TimeSpan.FromSeconds(10));
-        await applyH1.WaitAsync(TimeSpan.FromSeconds(10));
+            // A stale heartbeat-style apply of h1 runs meanwhile. Allow it to finish if it can; with apply and
+            // record atomic it waits for the h2 apply instead.
+            applyH1 = Task.Run(() => hub.SchemaAdvanced(Bytes("schema-1"), "h1"), TestContext.Current.CancellationToken);
+            await Task.WhenAny(applyH1, Task.Delay(TimeSpan.FromMilliseconds(300), cancellationToken: TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            // Release the blocked worker even if cancellation or an assertion interrupts the test.
+            releaseH2.Set();
+        }
+        await pushH2.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await applyH1.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         // The next push (or heartbeat) of the current stored hash must leave the provider on h2.
         await hub.SchemaAdvanced(Bytes("schema-2"), "h2");

@@ -27,14 +27,14 @@ public sealed class SeedDataTests
     {
         var datastore = new ReferenceDatastore();
         Assert.True(await SeedData.SeedAsync(datastore));
-        var headAfterFirst = (await datastore.HeadRevision()).Revision;
+        var headAfterFirst = (await datastore.HeadRevision(TestContext.Current.CancellationToken)).Revision;
 
         var seededAgain = await SeedData.SeedAsync(datastore);
 
         Assert.False(seededAgain);
         Assert.Equal(1, await CountRelationships(datastore));
         // No write happened on the second call, so head did not advance.
-        Assert.Equal(headAfterFirst, (await datastore.HeadRevision()).Revision);
+        Assert.Equal(headAfterFirst, (await datastore.HeadRevision(TestContext.Current.CancellationToken)).Revision);
     }
 
     private static async Task<int> CountRelationships(IDatastore datastore)

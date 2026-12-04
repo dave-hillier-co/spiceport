@@ -46,7 +46,8 @@ public sealed class TransactionMetadataTests
     private static async Task<List<RevisionChange>> WatchUntil(
         IDatastore datastore, IRevision after, int count, WatchContent content = WatchContent.Relationships)
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
         var changes = new List<RevisionChange>();
         await foreach (var change in datastore.Watch(after, new WatchOptions(content), cts.Token))
         {
@@ -62,7 +63,7 @@ public sealed class TransactionMetadataTests
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var grain = Sequencer(cluster);
-        var from = await cluster.Datastore.HeadRevision();
+        var from = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
 
         var tagged = await grain.Commit(Touch("a", "alice", Metadata("""{"who":"alice"}""")));
         var untagged = await grain.Commit(Touch("b", "bob", metadata: null));
@@ -107,7 +108,7 @@ public sealed class TransactionMetadataTests
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
         var grain = Sequencer(cluster);
-        var from = await cluster.Datastore.HeadRevision();
+        var from = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
 
         await cluster.Relationships.WriteRelationships(new WriteRelationshipsArgs(
             new[] { new RelationshipUpdateWire(RelationshipUpdateOpWire.Touch, Viewer("a", "alice")) },
@@ -129,11 +130,9 @@ public sealed class TransactionMetadataTests
     public async Task The_compatibility_path_carries_metadata_through_the_expected_head_commit()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        var from = await cluster.Datastore.HeadRevision();
+        var from = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
 
-        var revision = await cluster.Datastore.ReadWriteTx(
-            tx => tx.WriteRelationships([new RelationshipUpdate(WireConvert.ToRelationship(Viewer("a", "alice")), UpdateOperation.Touch)]),
-            Metadata("compat"));
+        var revision = await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships([new RelationshipUpdate(WireConvert.ToRelationship(Viewer("a", "alice")), UpdateOperation.Touch)]), Metadata("compat"), TestContext.Current.CancellationToken);
 
         var change = Assert.Single(await WatchUntil(cluster.Datastore, from.Revision, 1));
         Assert.Equal(revision, change.Revision);
@@ -156,14 +155,14 @@ public sealed class TransactionMetadataTests
         for (var i = 0; i < 66; i++)
             Assert.Null((await grain.Commit(Touch($"p{i}", "alice", Metadata($"pre-{i}")))).Failure);
 
-        var cursor = await cluster.Datastore.HeadRevision();
+        var cursor = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
         var replies = new List<CommitReply>();
         for (var i = 0; i < 3; i++)
             replies.Add(await grain.Commit(Touch($"t{i}", "bob", i == 1 ? null : Metadata($"tail-{i}"))));
 
         var management = cluster.GrainFactory.GetGrain<IManagementGrain>(0);
-        await management.ForceActivationCollection(TimeSpan.Zero);
-        var stats = await management.GetDetailedGrainStatistics();
+        await management.ForceActivationCollection(TimeSpan.Zero, TestContext.Current.CancellationToken);
+        var stats = await management.GetDetailedGrainStatistics(null, null, TestContext.Current.CancellationToken);
         Assert.DoesNotContain(stats, s =>
             s.GrainType.ToString()!.Contains("datastoregrain", StringComparison.OrdinalIgnoreCase));
 
@@ -183,7 +182,7 @@ public sealed class TransactionMetadataTests
     public async Task A_revision_with_metadata_but_no_changes_emits_no_watch_change()
     {
         await using var cluster = await MeshTestCluster.CreateAsync(Schema);
-        var from = await cluster.Datastore.HeadRevision();
+        var from = await cluster.Datastore.HeadRevision(TestContext.Current.CancellationToken);
 
         await cluster.Relationships.DeleteRelationships(new DeleteRelationshipsArgs(
             new RelationshipsFilterWire("doc", null, new[] { "nothing" }, null, null, null, null),

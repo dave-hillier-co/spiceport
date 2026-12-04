@@ -40,12 +40,14 @@ public sealed class LogEventMetadataWireTests
         var serializer = NewSerializer();
         var back = serializer.Deserialize<DatastoreMetaState>(serializer.SerializeToArray(state));
 
+        Assert.NotNull(back);
         Assert.Equal([10, 20, 30], back.Pending[0].TransactionMetadata!);
         Assert.Null(back.Pending[1].TransactionMetadata);
 
         var entry = serializer.Deserialize<DatastoreJournalEntry>(serializer.SerializeToArray<DatastoreJournalEntry>(
             new DatastoreJournalEntry.Committed(state.Pending[0])));
-        Assert.Equal([10, 20, 30], ((DatastoreJournalEntry.Committed)entry).Event.TransactionMetadata!);
+        var committed = Assert.IsType<DatastoreJournalEntry.Committed>(entry);
+        Assert.Equal([10, 20, 30], committed.Event.TransactionMetadata!);
     }
 
     [Fact]
@@ -56,6 +58,7 @@ public sealed class LogEventMetadataWireTests
 
         var back = serializer.Deserialize<LogEvent>(serializer.SerializeToArray(old));
 
+        Assert.NotNull(back);
         Assert.Equal(7, back.Revision);
         Assert.Equal(Touch, Assert.Single(back.RelationshipChanges));
         Assert.Null(back.TransactionMetadata);

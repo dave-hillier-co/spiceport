@@ -192,8 +192,7 @@ public class CommitContractTests
         var deleteRevision = await RevisionOf(cluster, limited.DeletedAtToken);
         var reader = cluster.Datastore.SnapshotReader(new TimestampRevision(deleteRevision));
         var remaining = new List<Relationship>();
-        await foreach (var rel in reader.QueryRelationships(
-            new RelationshipsFilter { OptionalResourceType = "document", OptionalResourceIds = new[] { "bulk" } }))
+        await foreach (var rel in reader.QueryRelationships(new RelationshipsFilter { OptionalResourceType = "document", OptionalResourceIds = new[] { "bulk" } }, TestContext.Current.CancellationToken))
             remaining.Add(rel);
         Assert.Equal(2, remaining.Count);
 
@@ -348,7 +347,8 @@ public class CommitContractTests
             expected.Add(await RevisionOf(cluster, reply.WrittenAtToken));
         }
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(20));
         var changes = new List<RevisionChange>();
         try
         {
@@ -633,7 +633,7 @@ public class CommitContractTests
         while (DateTime.UtcNow < settleDeadline)
         {
             Assert.DoesNotContain(watcher.Heads(), h => h > preFailureHead);
-            await Task.Delay(25);
+            await Task.Delay(25, TestContext.Current.CancellationToken);
         }
         Assert.DoesNotContain(watcher.Heads(), h => h > preFailureHead);
 
@@ -645,7 +645,7 @@ public class CommitContractTests
 
         var notifyDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
         while (!watcher.Heads().Contains(minted) && DateTime.UtcNow < notifyDeadline)
-            await Task.Delay(25);
+            await Task.Delay(25, TestContext.Current.CancellationToken);
         Assert.Contains(minted, watcher.Heads());
     }
 

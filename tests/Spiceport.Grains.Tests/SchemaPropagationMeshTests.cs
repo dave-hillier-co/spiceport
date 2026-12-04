@@ -68,7 +68,7 @@ public class SchemaPropagationMeshTests
             hashes = CurrentHashes(cluster);
             if (hashes.Distinct().Count() == 1 && hashes[0] != seedHash)
                 break;
-            await Task.Delay(PollInterval);
+            await Task.Delay(PollInterval, TestContext.Current.CancellationToken);
         }
         while (DateTime.UtcNow < deadline);
 
@@ -97,8 +97,7 @@ public class SchemaPropagationMeshTests
         var rel = Relationship.Create(
             new ObjectAndRelation("doc", "d1", "viewer"),
             new ObjectAndRelation("user", "u1", CoreConstants.Ellipsis));
-        await cluster.Datastore.ReadWriteTx(
-            tx => tx.WriteRelationships([new RelationshipUpdate(rel, UpdateOperation.Create)]));
+        await cluster.Datastore.ReadWriteTx(tx => tx.WriteRelationships([new RelationshipUpdate(rel, UpdateOperation.Create)]), cancellationToken: TestContext.Current.CancellationToken);
 
         async Task RunChecks(int count)
         {
